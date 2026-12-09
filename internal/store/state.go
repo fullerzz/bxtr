@@ -46,7 +46,7 @@ func (s Store) LoaderPath() string { return filepath.Join(s.ActivePath(), "loade
 
 // WithLock serializes state changes and repairs an interrupted activation first.
 func (s Store) WithLock(run func() error) error {
-	if err := os.MkdirAll(s.Root, 0o755); err != nil {
+	if err := os.MkdirAll(s.Root, 0o755); err != nil { // #nosec G301 -- Preserve state directory traversal permissions. Lock files use mode 0600.
 		return err
 	}
 	runLocal := func() error {
@@ -81,12 +81,12 @@ func withFileLock(path string, mode int, run func() error) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	return run()
 }
 
 func lockFile(path string, mode int) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- Callers derive the lock path from the store or resolved lock destination.
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func lockFile(path string, mode int) (*os.File, error) {
 		}
 	}
 	if err != nil {
-		file.Close()
+		_ = file.Close()
 		return nil, err
 	}
 	return file, nil
@@ -116,7 +116,7 @@ func (s Store) ReadLock() ([]Pin, error) {
 }
 
 func readPins(path string) ([]Pin, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- Read the configured lock or a managed generation pins file.
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func validatePin(pin Pin) error {
 
 // NewGeneration allocates the candidate directory under the store root.
 func (s Store) NewGeneration() (string, error) {
-	if err := os.MkdirAll(s.generations(), 0o755); err != nil {
+	if err := os.MkdirAll(s.generations(), 0o755); err != nil { // #nosec G301 -- Preserve generation parent permissions. Each generation uses MkdirTemp.
 		return "", err
 	}
 	return os.MkdirTemp(s.generations(), generationPrefix)
@@ -211,7 +211,7 @@ func (s Store) Activate(generation string, pins []Pin) error {
 	if err != nil {
 		return err
 	}
-	oldLock, err := os.ReadFile(lockPath)
+	oldLock, err := os.ReadFile(lockPath) // #nosec G304 -- Read the resolved lock destination to preserve rollback data.
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -302,7 +302,7 @@ func recoverShared(lockPath string, lockRoot bool) error {
 }
 
 func readTransaction(path string) (*transaction, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- Callers pass the local or shared journal path.
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -365,7 +365,7 @@ func (s Store) WithScriptLease(run func(*os.File) error) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	return run(file)
 }
 
@@ -461,7 +461,7 @@ func (s Store) setGenerationLink(link, name string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer func() { _ = os.RemoveAll(stage) }()
 	temp := filepath.Join(stage, "link")
 	if err := os.Symlink(filepath.Join("generations", name), temp); err != nil {
 		return err
@@ -502,7 +502,7 @@ func lockDestination(path string) (string, error) {
 }
 
 func writeIfChanged(path string, data []byte, mode os.FileMode) error {
-	current, err := os.ReadFile(path)
+	current, err := os.ReadFile(path) // #nosec G304 -- Read the managed destination before replacing it atomically.
 	if err == nil {
 		if bytes.Equal(current, data) {
 			return nil
@@ -520,8 +520,8 @@ func writeIfChanged(path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
-	defer file.Close()
+	defer func() { _ = os.Remove(file.Name()) }()
+	defer func() { _ = file.Close() }()
 	if err := file.Chmod(mode); err != nil {
 		return err
 	}
@@ -552,11 +552,11 @@ func removeIfPresent(path string) error {
 }
 
 func syncPath(path string) error {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- Sync a managed file or directory after a state change.
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	return file.Sync()
 }
 

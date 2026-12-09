@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    "mergeConfidence:all-badges",
+    "helpers:githubDigestChangelogs"
+  ],
+  "reviewers": [
+    "fullerzz"
+  ],
+  "minimumReleaseAge": "1 day",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "rebaseWhen": "behind-base-branch",
+  "prCreation": "not-pending",
+  "internalChecksFilter": "strict",
+  "pruneStaleBranches": true,
+  "osvVulnerabilityAlerts": true,
+  "dependencyDashboard": {
+    "osvVulnerabilitySummary": "all"
+  },
+  "packageRules": [
+    {
+      "matchManagers": [
+        "gomod"
+      ],
+      "groupName": "go dependencies",
+      "semanticCommitScope": "go-deps",
+      "semanticCommitType": "fix",
+      "minimumReleaseAgeBehaviour": "timestamp-required",
+      "postUpdateOptions": [
+        "gomodTidy"
+      ]
+    },
+    {
+      "matchManagers": [
+        "mise"
+      ],
+      "groupName": "mise tools"
+    },
+    {
+      "matchCategories": [
+        "ci"
+      ],
+      "groupName": "CI dependencies",
+      "semanticCommitScope": "ci-deps",
+      "semanticCommitType": "ci"
+    }
+  ],
+  "lockFileMaintenance": {
+    "enabled": true
+  }
+}

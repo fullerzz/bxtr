@@ -46,7 +46,7 @@ func TestRexCandidate(t *testing.T) {
 	write(active, "error('wrong loader')\n")
 	declarations := "local increment = 2\nreturn {{source = 'fixture/example', branch = 'main', module = 'lua/fixture/init.lua', tools = { fixture = 'active' }, setup = function(plugin, ctx)\nassert(ctx.tools.fixture == " + luaQuote(executable) + ")\nobserved = plugin + increment\nend}}"
 	write(snapshot, declarations)
-	entries, err := Parse([]byte(declarations))
+	entries, err := Parse(t.Context(), []byte(declarations))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,29 +56,29 @@ func TestRexCandidate(t *testing.T) {
 	}
 	write(candidate, string(rendered))
 	selectedDir := filepath.Dir(selected)
-	if err := os.Chmod(selectedDir, 0o500); err != nil {
+	if err := os.Chmod(selectedDir, 0o500); err != nil { // #nosec G302 -- The read-only directory must remain traversable.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(selectedDir, 0o700); err != nil {
+		if err := os.Chmod(selectedDir, 0o700); err != nil { // #nosec G302 -- Restore directory access for test cleanup.
 			t.Error(err)
 		}
 	})
 
 	t.Setenv("REX_CONFIG", selected)
-	if err := Validate(selected, loaderLine, candidate); err != nil {
+	if err := Validate(t.Context(), selected, loaderLine, candidate); err != nil {
 		t.Fatal(err)
 	}
 	write(filepath.Join(filepath.Dir(module), "fixture_helper.lua"), "error('candidate broke')\n")
-	if err := Validate(selected, loaderLine, candidate); err == nil || !strings.Contains(err.Error(), "fixture_helper.lua:1: candidate broke") {
+	if err := Validate(t.Context(), selected, loaderLine, candidate); err == nil || !strings.Contains(err.Error(), "fixture_helper.lua:1: candidate broke") {
 		t.Fatalf("expected a module error with its source location, got %v", err)
 	}
 	write(realConfig, "return\n")
-	if err := Validate(selected, loaderLine, candidate); err == nil || !strings.Contains(err.Error(), "use bxtr init") {
+	if err := Validate(t.Context(), selected, loaderLine, candidate); err == nil || !strings.Contains(err.Error(), "use bxtr init") {
 		t.Fatalf("expected missing loader guidance, got %v", err)
 	}
 	write(realConfig, "--[[\n"+loaderLine+"\n]]\n")
-	if err := Validate(selected, loaderLine, candidate); err == nil || !strings.Contains(err.Error(), "Baxter loader line did not run") {
+	if err := Validate(t.Context(), selected, loaderLine, candidate); err == nil || !strings.Contains(err.Error(), "Baxter loader line did not run") {
 		t.Fatalf("expected commented loader error, got %v", err)
 	}
 }

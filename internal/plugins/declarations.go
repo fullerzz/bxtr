@@ -32,12 +32,11 @@ func ValidSource(source string) bool {
 }
 
 // Parse evaluates the declarations, leaving setup callbacks for Rex.
-func Parse(contents []byte) ([]Plugin, error) {
+func Parse(ctx context.Context, contents []byte) ([]Plugin, error) {
 	state := lua.NewState(lua.Options{SkipOpenLibs: true})
 	defer state.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	state.SetContext(ctx)
 	for name, open := range map[string]lua.LGFunction{
 		lua.BaseLibName: lua.OpenBase, lua.TabLibName: lua.OpenTable,
 		lua.StringLibName: lua.OpenString, lua.MathLibName: lua.OpenMath,
@@ -58,6 +57,7 @@ func Parse(contents []byte) ([]Plugin, error) {
 		return nil, err
 	}
 	state.Push(chunk)
+	state.SetContext(ctx)
 	if err := state.PCall(0, 1, nil); err != nil {
 		return nil, err
 	}

@@ -12,20 +12,20 @@ func TestResolveAndInstall(t *testing.T) {
 	for _, spec := range []string{exact, Active} {
 		t.Run(spec, func(t *testing.T) {
 			dir, binary := fakeMise(t, `{"github:owner/leaf":[{}]}`)
-			if _, err := Resolve(dir, "leaf", spec); err == nil {
+			if _, err := Resolve(t.Context(), dir, "leaf", spec); err == nil {
 				t.Fatal("Resolve succeeded before installation")
 			}
 			if _, err := os.Stat(binary); !os.IsNotExist(err) {
 				t.Fatalf("Resolve changed the installed state: %v", err)
 			}
-			if err := Install(dir, "leaf", spec); err != nil {
+			if err := Install(t.Context(), dir, "leaf", spec); err != nil {
 				t.Fatal(err)
 			}
-			got, err := Resolve(dir, "leaf", spec)
+			got, err := Resolve(t.Context(), dir, "leaf", spec)
 			if err != nil || got != binary {
 				t.Fatalf("Resolve = %q, %v; want %q", got, err, binary)
 			}
-			if err := Install(dir, "leaf", spec); err != nil {
+			if err := Install(t.Context(), dir, "leaf", spec); err != nil {
 				t.Fatalf("second Install: %v", err)
 			}
 		})
@@ -45,7 +45,7 @@ func TestInstallRejectsUnidentifiedProviderAndFloatingVersion(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir, binary := fakeMise(t, test.configured)
-			if err := Install(dir, "leaf", test.spec); err == nil || !strings.Contains(err.Error(), test.message) {
+			if err := Install(t.Context(), dir, "leaf", test.spec); err == nil || !strings.Contains(err.Error(), test.message) {
 				t.Fatalf("Install = %v; want %q", err, test.message)
 			}
 			if _, err := os.Stat(binary); !os.IsNotExist(err) {
@@ -63,8 +63,8 @@ func TestResolveAndInstallRejectMutableSelectors(t *testing.T) {
 	} {
 		t.Run(version, func(t *testing.T) {
 			spec := "npm:@scope/leaf@" + version
-			_, resolveErr := Resolve(".", "leaf", spec)
-			for _, err := range []error{resolveErr, Install(".", "leaf", spec)} {
+			_, resolveErr := Resolve(t.Context(), ".", "leaf", spec)
+			for _, err := range []error{resolveErr, Install(t.Context(), ".", "leaf", spec)} {
 				if err == nil || !strings.Contains(err.Error(), "must use an exact release version") {
 					t.Errorf("mutable spec %q should fail before invoking mise, got %v", spec, err)
 				}
@@ -111,7 +111,7 @@ case "$1" in
 	*) exit 95 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(dir, "mise"), []byte(script), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "mise"), []byte(script), 0700); err != nil { // #nosec G306 -- The fake mise must be executable by the test process.
 		t.Fatal(err)
 	}
 	binary := filepath.Join(dir, "installed leaf")

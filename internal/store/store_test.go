@@ -15,12 +15,12 @@ import (
 func TestBranchRestoreAndUpdate(t *testing.T) {
 	root := t.TempDir()
 	repo := filepath.Join(root, "fixture")
-	if err := os.Mkdir(repo, 0o755); err != nil {
+	if err := os.Mkdir(repo, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	runGit := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", args...)
+		cmd := exec.Command("git", args...) // #nosec G204 -- The test supplies Git arguments for its temporary repository.
 		cmd.Dir = repo
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -114,7 +114,7 @@ func TestActivationRecoveryAndClean(t *testing.T) {
 		if err := s.FinishActivation(); err != nil {
 			return err
 		}
-		if err := os.MkdirAll(s.checkoutPath(pin), 0o755); err != nil {
+		if err := os.MkdirAll(s.checkoutPath(pin), 0o700); err != nil {
 			return err
 		}
 		old := []byte(mustRead(t, s.LockPath))
@@ -221,11 +221,11 @@ func TestSharedLockRecoversBeforeAnotherStoreWrites(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		file, err := os.OpenFile(alias+".bxtr-lock", os.O_CREATE|os.O_RDWR, 0o600)
+		file, err := os.OpenFile(alias+".bxtr-lock", os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- The resolved alias is inside the test temporary directory.
 		if err != nil {
 			return err
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != syscall.EWOULDBLOCK {
 			t.Fatalf("a second store can acquire the destination lock: %v", err)
 		}
@@ -268,7 +268,7 @@ func TestSharedLockRecoversBeforeAnotherStoreWrites(t *testing.T) {
 func TestSafeFileRejectsEscapingSymlink(t *testing.T) {
 	root := t.TempDir()
 	checkout := filepath.Join(root, "checkout")
-	if err := os.Mkdir(checkout, 0o755); err != nil {
+	if err := os.Mkdir(checkout, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	mustWrite(t, filepath.Join(root, "outside.lua"), "return {}")
@@ -292,14 +292,14 @@ func makeGeneration(t *testing.T, s Store, content string) string {
 
 func mustWrite(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func mustRead(t *testing.T, path string) string {
 	t.Helper()
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- The test supplies the fixture path.
 	if err != nil {
 		t.Fatal(err)
 	}

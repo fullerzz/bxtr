@@ -2,7 +2,7 @@ package store
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- Git SHA-1 object IDs use this exact algorithm.
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,6 +23,7 @@ type Ref struct {
 // Pin records the commit corresponding to a declaration.
 type Pin struct {
 	Ref
+
 	Commit string `json:"commit"`
 }
 
@@ -45,7 +46,7 @@ func (ref Ref) validate() error {
 			return fmt.Errorf("%s: commit must be a full 40-character hash", ref.Source)
 		}
 	case "branch", "tag":
-		if err := exec.Command("git", "check-ref-format", ref.gitRef()).Run(); err != nil {
+		if err := exec.Command("git", "check-ref-format", ref.gitRef()).Run(); err != nil { // #nosec G204 -- gitRef prefixes the name with its refs namespace.
 			return fmt.Errorf("%s: invalid %s %q: %w", ref.Source, ref.Kind, ref.Value, err)
 		}
 	default:
@@ -70,7 +71,7 @@ func (s Store) checkoutPath(pin Pin) string {
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", args...) // #nosec G204 -- Callers build Git arguments directly and separate the fetch operands with --.
 	cmd.Dir = dir
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
@@ -96,14 +97,14 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 
 func (s Store) fetch(ctx context.Context, ref Ref, revision string) (Pin, error) {
 	root := filepath.Join(s.Root, "checkouts")
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	if err := os.MkdirAll(root, 0o755); err != nil { // #nosec G301 -- Preserve checkout parent permissions. Fetch staging uses MkdirTemp.
 		return Pin{}, err
 	}
 	stage, err := os.MkdirTemp(root, ".fetch-")
 	if err != nil {
 		return Pin{}, err
 	}
-	defer os.RemoveAll(stage)
+	defer func() { _ = os.RemoveAll(stage) }()
 	for _, args := range [][]string{
 		{"init", "--quiet", "--template="},
 		{"-c", "credential.helper=", "-c", "http.extraHeader=", "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--depth=1", "--no-tags", "--", "https://github.com/" + ref.Source + ".git", revision},
@@ -132,7 +133,7 @@ func (s Store) fetch(ctx context.Context, ref Ref, revision string) (Pin, error)
 	if err := verifyCheckout(ctx, stage, pin); err != nil {
 		return Pin{}, err
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil { // #nosec G301 -- Preserve checkout parent permissions. Published checkouts retain the staging mode.
 		return Pin{}, err
 	}
 	if err := os.Rename(stage, dest); err != nil {
@@ -287,7 +288,7 @@ func checkWorktree(ctx context.Context, root, commit string) error {
 }
 
 func worktreeObject(path string, info fs.FileInfo, expectedMode string) (mode, hash string, err error) {
-	digest := sha1.New()
+	digest := sha1.New() // #nosec G401 -- Recompute the SHA-1 object ID recorded by Git.
 	switch {
 	case info.IsDir():
 		if expectedMode == "160000" {
@@ -299,15 +300,15 @@ func worktreeObject(path string, info fs.FileInfo, expectedMode string) (mode, h
 		if err != nil {
 			return "", "", err
 		}
-		fmt.Fprintf(digest, "blob %d\x00%s", len(target), target)
+		_, _ = fmt.Fprintf(digest, "blob %d\x00%s", len(target), target)
 		mode = "120000"
 	case info.Mode().IsRegular():
-		file, err := os.Open(path)
+		file, err := os.Open(path) // #nosec G304 -- The path comes from walking the checkout and matching a tracked regular file.
 		if err != nil {
 			return "", "", err
 		}
-		defer file.Close()
-		fmt.Fprintf(digest, "blob %d\x00", info.Size())
+		defer func() { _ = file.Close() }()
+		_, _ = fmt.Fprintf(digest, "blob %d\x00", info.Size())
 		if _, err := io.Copy(digest, file); err != nil {
 			return "", "", err
 		}

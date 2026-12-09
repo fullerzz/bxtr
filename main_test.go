@@ -24,7 +24,8 @@ func TestScriptProcessOwnership(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("BXTR_READY", filepath.Join(dir, "ready"))
+	ready := filepath.Join(dir, "ready")
+	t.Setenv("BXTR_READY", ready)
 	active := filepath.Join(dir, "bxtr", "generations", "generation-test")
 	if err := os.MkdirAll(active, 0700); err != nil {
 		t.Fatal(err)
@@ -38,10 +39,14 @@ func TestScriptProcessOwnership(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(active, "scripts.json"), []byte(`{"owner/repo":{"wait":"wait.lua"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\necho $$ > \"$BXTR_READY\"\nexec sleep 20\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\necho $$ > \"$BXTR_READY\"\nexec sleep 20\n"), 0700); err != nil { // #nosec G306 -- private executable test fixture.
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestScriptProcessOwnership$")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, "-test.run=^TestScriptProcessOwnership$") // #nosec G204 -- re-exec this test binary.
 	cmd.Env = append(os.Environ(), "BXTR_SCRIPT_HELPER=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -54,7 +59,7 @@ func TestScriptProcessOwnership(t *testing.T) {
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		b, _ := os.ReadFile(os.Getenv("BXTR_READY"))
+		b, _ := os.ReadFile(ready) // #nosec G304 -- ready is inside the private test directory.
 		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
 			if pid != cmd.Process.Pid {
 				_ = syscall.Kill(pid, syscall.SIGKILL)

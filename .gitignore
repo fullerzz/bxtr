@@ -1,0 +1,8 @@
+/bin/
+/bxtr
+*.test
+.DS_Store
+coverage.out
+scratch/
+mise.local.toml
+.envrc

@@ -51,7 +51,7 @@ func TestCheckoutVerifiesCachedBytesAndRevision(t *testing.T) {
 			runGit("commit", "-m", "initial commit")
 			pin := Pin{Ref: ref, Commit: runGit("rev-parse", "HEAD")}
 			dest := s.checkoutPath(pin)
-			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Rename(root, dest); err != nil {

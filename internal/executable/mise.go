@@ -3,6 +3,7 @@ package executable
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,38 +16,38 @@ import (
 const Active = "active"
 
 // Resolve returns the installed executable path from the plugin list's directory.
-func Resolve(dir, name, spec string) (string, error) {
+func Resolve(ctx context.Context, dir, name, spec string) (string, error) {
 	version, err := validateSpec(name, spec)
 	if err != nil {
 		return "", err
 	}
-	binary, err := which(dir, name, spec, version)
+	binary, err := which(ctx, dir, name, spec, version)
 	if err != nil && spec == Active {
-		if _, providerErr := configuredProvider(dir, name); providerErr != nil {
-			return "", fmt.Errorf("%w (mise lookup: %v)", providerErr, err)
+		if _, providerErr := configuredProvider(ctx, dir, name); providerErr != nil {
+			return "", fmt.Errorf("%w (mise lookup: %w)", providerErr, err)
 		}
 	}
 	return binary, err
 }
 
 // Install provisions a missing executable and verifies that mise can resolve it.
-func Install(dir, name, spec string) error {
+func Install(ctx context.Context, dir, name, spec string) error {
 	version, err := validateSpec(name, spec)
 	if err != nil {
 		return err
 	}
-	if _, err := which(dir, name, spec, version); err == nil {
+	if _, err := which(ctx, dir, name, spec, version); err == nil {
 		return nil
 	}
 
 	target := spec
 	if spec == Active {
-		target, err = configuredProvider(dir, name)
+		target, err = configuredProvider(ctx, dir, name)
 		if err != nil {
 			return err
 		}
 	} else {
-		selected, err := mise(dir, "latest", "--", spec)
+		selected, err := mise(ctx, dir, "latest", "--", spec)
 		if err != nil {
 			return err
 		}
@@ -54,10 +55,10 @@ func Install(dir, name, spec string) error {
 			return err
 		}
 	}
-	if _, err := mise(dir, "install", "--", target); err != nil {
+	if _, err := mise(ctx, dir, "install", "--", target); err != nil {
 		return err
 	}
-	_, err = which(dir, name, spec, version)
+	_, err = which(ctx, dir, name, spec, version)
 	return err
 }
 
@@ -91,13 +92,13 @@ func validateSpec(name, spec string) (string, error) {
 	return version, nil
 }
 
-func which(dir, name, spec, expectedVersion string) (string, error) {
+func which(ctx context.Context, dir, name, spec, expectedVersion string) (string, error) {
 	args := []string{"which"}
 	if spec != Active {
 		args = append(args, "--tool="+spec)
 	}
 	args = append(args, "--", name)
-	binary, err := mise(dir, args...)
+	binary, err := mise(ctx, dir, args...)
 	if err != nil {
 		return "", err
 	}
@@ -112,7 +113,7 @@ func which(dir, name, spec, expectedVersion string) (string, error) {
 		return "", fmt.Errorf("mise path %q is not an executable file", binary)
 	}
 	if expectedVersion != "" {
-		selected, err := mise(dir, append([]string{"which", "--version"}, args[1:]...)...)
+		selected, err := mise(ctx, dir, append([]string{"which", "--version"}, args[1:]...)...)
 		if err != nil {
 			return "", err
 		}
@@ -130,8 +131,8 @@ func requireVersion(spec, expected, selected string) error {
 	return nil
 }
 
-func configuredProvider(dir, name string) (string, error) {
-	output, err := mise(dir, "ls", "--current", "--json")
+func configuredProvider(ctx context.Context, dir, name string) (string, error) {
+	output, err := mise(ctx, dir, "ls", "--current", "--json")
 	if err != nil {
 		return "", err
 	}
@@ -160,8 +161,8 @@ func configuredProvider(dir, name string) (string, error) {
 	}
 }
 
-func mise(dir string, args ...string) (string, error) {
-	cmd := exec.Command("mise", args...)
+func mise(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "mise", args...) // #nosec G204 -- Invoke mise directly with structured arguments.
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

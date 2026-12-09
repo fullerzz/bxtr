@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,15 +14,15 @@ import (
 
 // Validate checks the installed loader at its insertion point in the selected
 // config. Rex roots require at the selected path, even if init.lua is a symlink.
-func Validate(configPath, loaderLine, candidateLoader string) error {
+func Validate(ctx context.Context, configPath, loaderLine, candidateLoader string) error {
 	configPath, err := filepath.Abs(configPath)
 	if err != nil {
 		return err
 	}
-	config, err := os.ReadFile(configPath)
+	config, err := os.ReadFile(configPath) // #nosec G304 -- Read the user-selected Rex config, including symlinks.
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("Rex config %s is missing; use bxtr init to get the loader line", configPath)
+			return fmt.Errorf("rex config %s is missing; use bxtr init to get the loader line", configPath)
 		}
 		return fmt.Errorf("read Rex config %s: %w", configPath, err)
 	}
@@ -46,7 +47,7 @@ func Validate(configPath, loaderLine, candidateLoader string) error {
 	if err != nil {
 		return fmt.Errorf("stage Rex config check: %w", err)
 	}
-	defer os.Remove(wrapper.Name())
+	defer func() { _ = os.Remove(wrapper.Name()) }()
 	// The wrapper catches loader lines in Lua comments or branches that never
 	// execute without changing the selected config's source name or line numbers.
 	flag := luaQuote(filepath.Base(wrapper.Name()))
@@ -58,15 +59,16 @@ func Validate(configPath, loaderLine, candidateLoader string) error {
 	contents := "package.path = " + luaQuote(imports) + "\n" +
 		"assert(loadstring(" + luaQuote(strings.Join(lines, "\n")) + ", " + luaQuote(configPath) + "))()\n" +
 		"assert(_G[" + flag + "], 'Baxter loader line did not run')\n"
-	if _, err = wrapper.WriteString(contents); err != nil {
-		wrapper.Close()
-		return fmt.Errorf("write staged Rex config wrapper: %w", err)
+	_, writeErr := wrapper.WriteString(contents)
+	closeErr := wrapper.Close()
+	if writeErr != nil {
+		return fmt.Errorf("write staged Rex config wrapper: %w", errors.Join(writeErr, closeErr))
 	}
-	if err = wrapper.Close(); err != nil {
-		return fmt.Errorf("close staged Rex config wrapper: %w", err)
+	if closeErr != nil {
+		return fmt.Errorf("close staged Rex config wrapper: %w", closeErr)
 	}
 
-	cmd := exec.Command("rex", "--autostart=false", "config", "check", wrapper.Name(), "--json")
+	cmd := exec.CommandContext(ctx, "rex", "--autostart=false", "config", "check", wrapper.Name(), "--json") // #nosec G204 -- The config argument names the wrapper created by CreateTemp.
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -93,9 +95,9 @@ func Validate(configPath, loaderLine, candidateLoader string) error {
 	}
 	if len(details) == 0 {
 		if message := strings.TrimSpace(stderr.String()); message != "" {
-			return fmt.Errorf("Rex config check for %s: %s", configPath, locations.Replace(message))
+			return fmt.Errorf("rex config check for %s: %s", configPath, locations.Replace(message))
 		}
-		return fmt.Errorf("Rex config check for %s: %w", configPath, err)
+		return fmt.Errorf("rex config check for %s: %w", configPath, err)
 	}
-	return fmt.Errorf("Rex config check for %s:\n%s", configPath, strings.Join(details, "\n"))
+	return fmt.Errorf("rex config check for %s:\n%s", configPath, strings.Join(details, "\n"))
 }

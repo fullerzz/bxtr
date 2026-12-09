@@ -68,12 +68,12 @@ func settings() (app, error) {
 
 type index map[string]map[string]string
 
-func (a app) readList() ([]byte, []plugins.Plugin, error) {
+func (a app) readList(ctx context.Context) ([]byte, []plugins.Plugin, error) {
 	src, err := os.ReadFile(a.list)
 	if err != nil {
 		return nil, nil, err
 	}
-	ps, err := plugins.Parse(src)
+	ps, err := plugins.Parse(ctx, src)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", a.list, err)
 	}
@@ -101,8 +101,8 @@ func toolNames(p plugins.Plugin) []string {
 	return names
 }
 
-func (a app) install(name string) error {
-	_, ps, err := a.readList()
+func (a app) install(ctx context.Context, name string) error {
+	_, ps, err := a.readList(ctx)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (a app) install(name string) error {
 	}
 	for _, p := range ps {
 		for _, bin := range toolNames(p) {
-			if err := executable.Install(filepath.Dir(a.list), bin, p.Tools[bin]); err != nil {
+			if err := executable.Install(ctx, filepath.Dir(a.list), bin, p.Tools[bin]); err != nil {
 				return fmt.Errorf("%s: %w", p.Source, err)
 			}
 			fmt.Printf("%s: %s ready\n", p.Source, bin)
@@ -143,7 +143,7 @@ func (a app) declarations(ps []plugins.Plugin) ([]store.Ref, error) {
 
 func (a app) sync(ctx context.Context, update bool, selected string, reload bool) error {
 	return a.store.WithLock(func() error {
-		src, ps, err := a.readList()
+		src, ps, err := a.readList(ctx)
 		if err != nil {
 			return err
 		}
@@ -170,7 +170,7 @@ func (a app) sync(ctx context.Context, update bool, selected string, reload bool
 		if err != nil {
 			return err
 		}
-		if err := a.stage(gen, src, installed, scripts); err != nil {
+		if err := a.stage(ctx, gen, src, installed, scripts); err != nil {
 			return errors.Join(err, os.RemoveAll(gen))
 		}
 		if err = a.store.Activate(gen, pins); err != nil {
@@ -189,7 +189,7 @@ func (a app) sync(ctx context.Context, update bool, selected string, reload bool
 		if !reload {
 			return nil
 		}
-		if err := runRex(ctx, "config", "reload"); err != nil {
+		if err := reloadRex(ctx); err != nil {
 			return fmt.Errorf("files activated on disk; Rex reload failed: %w", err)
 		}
 		if err := confirmReload(ctx, gen, a.config); err != nil {
@@ -226,7 +226,7 @@ func (a app) resolveInstallation(ctx context.Context, ps []plugins.Plugin, pins 
 		}
 		bins := map[string]string{}
 		for _, name := range toolNames(p) {
-			bins[name], err = executable.Resolve(filepath.Dir(a.list), name, p.Tools[name])
+			bins[name], err = executable.Resolve(ctx, filepath.Dir(a.list), name, p.Tools[name])
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %w; try bxtr tools install %s", p.Source, err, p.Source)
 			}
@@ -236,34 +236,34 @@ func (a app) resolveInstallation(ctx context.Context, ps []plugins.Plugin, pins 
 	return installed, scripts, nil
 }
 
-func (a app) stage(gen string, src []byte, installed []plugins.Installed, scripts index) error {
+func (a app) stage(ctx context.Context, gen string, src []byte, installed []plugins.Installed, scripts index) error {
 	snapshot := filepath.Join(gen, "plugins.lua")
 	loader := filepath.Join(gen, "loader.lua")
-	if err := os.WriteFile(snapshot, src, 0600); err != nil {
+	if err := os.WriteFile(snapshot, src, 0600); err != nil { // #nosec G703 -- gen is a private directory allocated by NewGeneration.
 		return err
 	}
 	body, err := plugins.Render(snapshot, installed)
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(loader, body, 0600); err != nil {
+	if err = os.WriteFile(loader, body, 0600); err != nil { // #nosec G703 -- gen is a private directory allocated by NewGeneration.
 		return err
 	}
 	data, err := json.Marshal(scripts)
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(filepath.Join(gen, "scripts.json"), data, 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(gen, "scripts.json"), data, 0600); err != nil { // #nosec G703 -- gen is a private directory allocated by NewGeneration.
 		return err
 	}
-	if err = plugins.Validate(a.config, loaderLine, loader); err != nil {
+	if err = plugins.Validate(ctx, a.config, loaderLine, loader); err != nil {
 		return err
 	}
 	return nil
 }
 
-func runRex(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, "rex", args...)
+func reloadRex(ctx context.Context) error {
+	cmd := exec.CommandContext(ctx, "rex", "config", "reload")
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }
@@ -287,7 +287,7 @@ func confirmReload(ctx context.Context, gen, config string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("Rex did not report generation %s from %s; check the server's --config and data directory", filepath.Base(gen), config)
+	return fmt.Errorf("server did not report Baxter generation %s from %s; check the server's --config and data directory", filepath.Base(gen), config)
 }
 
 func (a app) run(lease *os.File, args []string) error {
@@ -321,8 +321,8 @@ func (a app) run(lease *os.File, args []string) error {
 	if err != nil {
 		return err
 	}
-	defer syscall.Close(fd)
-	return syscall.Exec(rex, append([]string{"rex", "do", path}, rest...), os.Environ())
+	defer func() { _ = syscall.Close(fd) }()
+	return syscall.Exec(rex, append([]string{"rex", "do", path}, rest...), os.Environ()) // #nosec G204 G702 -- PATH selects Rex and script arguments are passed without a shell.
 }
 
 func dispatch(ctx context.Context, args []string) error {
@@ -377,7 +377,7 @@ func dispatch(ctx context.Context, args []string) error {
 			if len(args) == 3 {
 				name = args[2]
 			}
-			return a.install(name)
+			return a.install(ctx, name)
 		}
 	}
 	return fmt.Errorf("invalid command; see bxtr --help")

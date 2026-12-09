@@ -9,7 +9,7 @@ Build with Go 1.24 or newer using `go build -o bxtr .`. Put the binary on your P
 1. Create `~/.config/bxtr/plugins.lua` (under `$XDG_CONFIG_HOME` when set). Start with the Leaf example below, or use `bxtr entry OWNER/REPO` to print an entry to edit.
 2. Run `bxtr init` and place the printed line in your Rex `init.lua`. Place it before or after your own registrations according to the load order you want. The config check uses `REX_CONFIG` when set.
 3. Run `bxtr tools install` if you need the declared mise tools, then `bxtr sync --reload` to install and activate. Plain `bxtr sync` prepares the configuration for the next Rex load.
-4. Keep `plugins.lock.json` alongside `plugins.lua` in dotfiles. The lock records repository commits. Machine-local paths and generated files live under `$XDG_DATA_HOME/bxtr` (default `~/.local/share/bxtr`).
+4. Keep `plugins.lock.json` alongside `plugins.lua` in dotfiles. The lock records repository commits. Keep the adjacent `.bxtr-lock` and transient `.bxtr-transaction` sidecars local to the machine. Machine-local paths and generated files live under `$XDG_DATA_HOME/bxtr` (default `~/.local/share/bxtr`).
 
 ### Leaf
 
@@ -37,7 +37,7 @@ Declare exactly one of `tag`, `branch`, or `commit` per repository. Use a full G
 
 Expose one-shot scripts with a repository-relative path, for example `scripts = { layout = "scripts/layout.lua" }`. A repository can supply scripts, a config module, or both. Run a script with `bxtr run OWNER/REPO layout -- branch=main`. Rex receives the original arguments and targeting environment.
 
-- `bxtr sync` restores existing pins and resolves new declarations. A missing tool or invalid candidate config stops activation.
+- `bxtr sync` restores existing pins and resolves new declarations. Sync checks cached files against the pinned Git tree. Changed files, including content rewritten by checkout filters, stop activation just as a missing tool or invalid config would.
 - `bxtr update [OWNER/REPO] [--reload]` resolves moving refs again and prints changed commits.
 - To remove a plugin, delete its entry and sync. Reload Rex to remove its registrations from the live server.
 - `bxtr clean` prunes unused checkouts and generations. The active installation and the last generation confirmed by Baxter are retained. A reload verifies the generation and config path through the server’s `bxtr_generation` action. If the server loads a different config, Baxter reports the disk installation separately and keeps the recovery generation.
@@ -49,3 +49,9 @@ For implementation milestones and acceptance criteria, see [the plan](PLAN.md).
 Baxter reads declaration metadata with Lua 5.1 base, table, string, and math functions. Keep filesystem access and Rex operations inside callbacks. During module load and setup, imports search the module directory, the repository's `lua/` directory, and the repository root before Rex's usual paths. Use package-qualified module names because Rex shares its Lua module cache. Import helpers during setup for use in later action callbacks.
 
 Run `go test ./...` for the package tests. With Git, mise, and Rex on PATH, run `go build -o bxtr .` followed by `tests/acceptance.sh ./bxtr` for the end-to-end check. It downloads Leaf, starts a disposable local Rex server, opens a test document, and verifies restoration, updates, failure handling, and cleanup.
+
+## Development
+
+Run `mise install` to provision the pinned development tools. Use `mise exec -- just check` to check formatting, lint, run the race-enabled tests, and build `bin/bxtr`. Use `just fmt` to apply gofmt and goimports. With Rex on PATH, `just acceptance` exercises the disposable Leaf installation.
+
+Run `mise exec -- prek install` to enable the repository’s commit hooks, or `mise exec -- prek run --all-files` to run them directly.
