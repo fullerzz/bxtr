@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// The helper process goes through the ordinary dispatch path, including exec.
+func TestScriptProcessOwnership(t *testing.T) {
+	if os.Getenv("BXTR_SCRIPT_HELPER") == "1" {
+		if err := dispatch(context.Background(), []string{"run", "owner/repo", "wait"}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", dir)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("BXTR_READY", filepath.Join(dir, "ready"))
+	active := filepath.Join(dir, "bxtr", "generations", "generation-test")
+	if err := os.MkdirAll(active, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("generations/generation-test", filepath.Join(dir, "bxtr", "active")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(active, "pins.json"), []byte(`{"version":1,"plugins":[]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(active, "scripts.json"), []byte(`{"owner/repo":{"wait":"wait.lua"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\necho $$ > \"$BXTR_READY\"\nexec sleep 20\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestScriptProcessOwnership$")
+	cmd.Env = append(os.Environ(), "BXTR_SCRIPT_HELPER=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		if cmd.ProcessState == nil {
+			_ = cmd.Wait()
+		}
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		b, _ := os.ReadFile(os.Getenv("BXTR_READY"))
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			if pid != cmd.Process.Pid {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				t.Fatalf("Rex PID %d differs from bxtr PID %d", pid, cmd.Process.Pid)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Rex never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	a, err := settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.Clean(); err == nil || !strings.Contains(err.Error(), "script is running") {
+		t.Fatalf("missing script lease: %v", err)
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	var exit *exec.ExitError
+	if err := cmd.Wait(); !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+		t.Fatalf("expected SIGTERM, got %v", err)
+	}
+	if err := a.store.Clean(); err != nil {
+		t.Fatal(err)
+	}
+}

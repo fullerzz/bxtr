@@ -1,0 +1,395 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"syscall"
+
+	"bxtr/internal/executable"
+	"bxtr/internal/plugins"
+	"bxtr/internal/store"
+)
+
+// The same init.lua can be used on different machines. Validate substitutes
+// the candidate at this exact line before the stable active link changes.
+const loaderLine = `dofile((os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")) .. "/bxtr/active/loader.lua")`
+
+const usage = `bxtr — Baxter for Rex
+
+  bxtr init
+  bxtr entry OWNER/REPO
+  bxtr sync [--reload]
+  bxtr update [OWNER/REPO] [--reload]
+  bxtr tools install [OWNER/REPO]
+  bxtr run OWNER/REPO SCRIPT [-- REX_ARGS...]
+  bxtr clean
+
+Edit $XDG_CONFIG_HOME/bxtr/plugins.lua, then run bxtr sync.
+bxtr init prints the line to insert in your Rex configuration.`
+
+type app struct {
+	list, config string
+	store        store.Store
+}
+
+func settings() (app, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return app{}, err
+	}
+	dir := func(key, fallback string) string {
+		if v := os.Getenv(key); v != "" {
+			return v
+		}
+		return filepath.Join(home, fallback)
+	}
+	conf := dir("XDG_CONFIG_HOME", ".config")
+	rex := os.Getenv("REX_CONFIG")
+	if rex == "" {
+		rex = filepath.Join(conf, "rex", "init.lua")
+	}
+	paths := []string{filepath.Join(conf, "bxtr", "plugins.lua"), rex, filepath.Join(dir("XDG_DATA_HOME", ".local/share"), "bxtr")}
+	for i, p := range paths {
+		paths[i], err = filepath.Abs(p)
+		if err != nil {
+			return app{}, err
+		}
+	}
+	return app{paths[0], paths[1], store.Store{Root: paths[2], LockPath: filepath.Join(filepath.Dir(paths[0]), "plugins.lock.json")}}, nil
+}
+
+type index map[string]map[string]string
+
+func (a app) readList() ([]byte, []plugins.Plugin, error) {
+	src, err := os.ReadFile(a.list)
+	if err != nil {
+		return nil, nil, err
+	}
+	ps, err := plugins.Parse(src)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", a.list, err)
+	}
+	return src, ps, nil
+}
+
+func selectPlugin(ps []plugins.Plugin, name string) ([]plugins.Plugin, error) {
+	if name == "" {
+		return ps, nil
+	}
+	for _, p := range ps {
+		if strings.EqualFold(p.Source, name) {
+			return []plugins.Plugin{p}, nil
+		}
+	}
+	return nil, fmt.Errorf("plugin %q is absent from the list", name)
+}
+
+func toolNames(p plugins.Plugin) []string {
+	names := make([]string, 0, len(p.Tools))
+	for name := range p.Tools {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (a app) install(name string) error {
+	_, ps, err := a.readList()
+	if err != nil {
+		return err
+	}
+	ps, err = selectPlugin(ps, name)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		for _, bin := range toolNames(p) {
+			if err := executable.Install(filepath.Dir(a.list), bin, p.Tools[bin]); err != nil {
+				return fmt.Errorf("%s: %w", p.Source, err)
+			}
+			fmt.Printf("%s: %s ready\n", p.Source, bin)
+		}
+	}
+	return nil
+}
+
+func (a app) declarations(ps []plugins.Plugin) ([]store.Ref, error) {
+	refs := make([]store.Ref, 0, len(ps))
+	for _, p := range ps {
+		refs = append(refs, store.Ref{Source: p.Source, Kind: p.Kind, Value: p.Ref})
+		if !strings.EqualFold(p.Source, "DeepanshuMishraa/leaf") || p.Module == "" {
+			continue
+		}
+		cfg, err := os.ReadFile(a.config)
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range strings.Split(string(cfg), "\n") {
+			if strings.TrimSpace(line) == "-- >>> leaf >>>" {
+				return nil, fmt.Errorf("%s contains Leaf's existing registration; run leaf rex uninstall and retry", a.config)
+			}
+		}
+	}
+	return refs, nil
+}
+
+func (a app) sync(ctx context.Context, update bool, selected string, reload bool) error {
+	return a.store.WithLock(func() error {
+		src, ps, err := a.readList()
+		if err != nil {
+			return err
+		}
+		if _, err = selectPlugin(ps, selected); err != nil {
+			return err
+		}
+		refs, err := a.declarations(ps)
+		if err != nil {
+			return err
+		}
+		old, err := a.store.ReadLock()
+		if err != nil {
+			return err
+		}
+		pins, err := a.store.Resolve(ctx, refs, old, update, selected)
+		if err != nil {
+			return err
+		}
+		installed, scripts, err := a.resolveInstallation(ctx, ps, pins)
+		if err != nil {
+			return err
+		}
+		gen, err := a.store.NewGeneration()
+		if err != nil {
+			return err
+		}
+		if err := a.stage(gen, src, installed, scripts); err != nil {
+			return errors.Join(err, os.RemoveAll(gen))
+		}
+		if err = a.store.Activate(gen, pins); err != nil {
+			return err
+		}
+		for _, p := range pins {
+			i := slices.IndexFunc(old, func(v store.Pin) bool { return v.Source == p.Source })
+			switch {
+			case i < 0:
+				fmt.Printf("%s: %s\n", p.Source, p.Commit)
+			case old[i].Commit != p.Commit:
+				fmt.Printf("%s: %s -> %s\n", p.Source, old[i].Commit, p.Commit)
+			}
+		}
+		fmt.Printf("Installed and validated %d plugin(s) on disk.\n", len(ps))
+		if !reload {
+			return nil
+		}
+		if err := runRex(ctx, "config", "reload"); err != nil {
+			return fmt.Errorf("files activated on disk; Rex reload failed: %w", err)
+		}
+		if err := confirmReload(ctx, gen, a.config); err != nil {
+			return fmt.Errorf("files activated on disk; could not confirm live activation: %w", err)
+		}
+		if err := a.store.FinishActivation(); err != nil {
+			return err
+		}
+		fmt.Println("Confirmed the new Baxter generation in the running Rex server.")
+		return nil
+	})
+}
+
+func (a app) resolveInstallation(ctx context.Context, ps []plugins.Plugin, pins []store.Pin) ([]plugins.Installed, index, error) {
+	installed := make([]plugins.Installed, 0, len(ps))
+	scripts := index{}
+	for i, p := range ps {
+		root, err := a.store.Checkout(ctx, pins[i])
+		if err != nil {
+			return nil, nil, err
+		}
+		if p.Module != "" {
+			if _, err = store.SafeFile(root, p.Module); err != nil {
+				return nil, nil, fmt.Errorf("%s module: %w", p.Source, err)
+			}
+		}
+		scripts[strings.ToLower(p.Source)] = map[string]string{}
+		for name, path := range p.Scripts {
+			path, err = store.SafeFile(root, path)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s script %s: %w", p.Source, name, err)
+			}
+			scripts[strings.ToLower(p.Source)][name] = path
+		}
+		bins := map[string]string{}
+		for _, name := range toolNames(p) {
+			bins[name], err = executable.Resolve(filepath.Dir(a.list), name, p.Tools[name])
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: %w; try bxtr tools install %s", p.Source, err, p.Source)
+			}
+		}
+		installed = append(installed, plugins.Installed{Plugin: p, Root: root, Tools: bins})
+	}
+	return installed, scripts, nil
+}
+
+func (a app) stage(gen string, src []byte, installed []plugins.Installed, scripts index) error {
+	snapshot := filepath.Join(gen, "plugins.lua")
+	loader := filepath.Join(gen, "loader.lua")
+	if err := os.WriteFile(snapshot, src, 0600); err != nil {
+		return err
+	}
+	body, err := plugins.Render(snapshot, installed)
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(loader, body, 0600); err != nil {
+		return err
+	}
+	data, err := json.Marshal(scripts)
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(filepath.Join(gen, "scripts.json"), data, 0600); err != nil {
+		return err
+	}
+	if err = plugins.Validate(a.config, loaderLine, loader); err != nil {
+		return err
+	}
+	return nil
+}
+
+func runRex(ctx context.Context, args ...string) error {
+	cmd := exec.CommandContext(ctx, "rex", args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+func confirmReload(ctx context.Context, gen, config string) error {
+	cmd := exec.CommandContext(ctx, "rex", "--autostart=false", "actions", "--json")
+	// REX_CLIENT changes this command into a client-side action listing.
+	cmd.Env = append(os.Environ(), "REX_CLIENT=")
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("read Rex server actions: %w", err)
+	}
+	var report struct {
+		Actions []struct{ Name, Description string }
+	}
+	if err := json.Unmarshal(out, &report); err != nil {
+		return err
+	}
+	for _, action := range report.Actions {
+		if action.Name == plugins.GenerationAction && action.Description == gen+" via "+config {
+			return nil
+		}
+	}
+	return fmt.Errorf("Rex did not report generation %s from %s; check the server's --config and data directory", filepath.Base(gen), config)
+}
+
+func (a app) run(lease *os.File, args []string) error {
+
+	if len(args) < 2 {
+		return errors.New("usage: bxtr run OWNER/REPO SCRIPT [-- REX_ARGS...]")
+	}
+	b, err := os.ReadFile(filepath.Join(a.store.ActivePath(), "scripts.json"))
+	if err != nil {
+		return fmt.Errorf("read active scripts (run bxtr sync first): %w", err)
+	}
+	var scripts index
+	if err = json.Unmarshal(b, &scripts); err != nil {
+		return err
+	}
+	path := scripts[strings.ToLower(args[0])][args[1]]
+	if path == "" {
+		return fmt.Errorf("no active script %q for %q", args[1], args[0])
+	}
+	rest := args[2:]
+	if len(rest) > 0 && rest[0] == "--" {
+		rest = rest[1:]
+	}
+	rex, err := exec.LookPath("rex")
+	if err != nil {
+		return err
+	}
+	// Dup yields an inheritable descriptor. Exec preserves both Baxter's PID
+	// and the checkout lease until the actual Rex invocation terminates.
+	fd, err := syscall.Dup(int(lease.Fd()))
+	if err != nil {
+		return err
+	}
+	defer syscall.Close(fd)
+	return syscall.Exec(rex, append([]string{"rex", "do", path}, rest...), os.Environ())
+}
+
+func dispatch(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] == "--help" || args[0] == "help" || args[0] == "-h" {
+		fmt.Println(usage)
+		return nil
+	}
+	a, err := settings()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "init":
+		if len(args) == 1 {
+			fmt.Println(loaderLine)
+			fmt.Fprintln(os.Stderr, "Place this line in", a.config)
+			return nil
+		}
+	case "entry":
+		if len(args) == 2 {
+			entry := fmt.Sprintf("  { source = %q, tag = %q, module = %q },", args[1], "REPLACE_WITH_TAG", "init.lua")
+			if !plugins.ValidSource(args[1]) {
+				return fmt.Errorf("invalid GitHub repository %q", args[1])
+			}
+			fmt.Println(entry)
+			return nil
+		}
+	case "sync", "update":
+		var selected string
+		var reload bool
+		for _, v := range args[1:] {
+			if v == "--reload" && !reload {
+				reload = true
+				continue
+			}
+			if args[0] == "update" && selected == "" && !strings.HasPrefix(v, "-") {
+				selected = v
+				continue
+			}
+			return fmt.Errorf("unexpected argument %q", v)
+		}
+		return a.sync(ctx, args[0] == "update", selected, reload)
+	case "clean":
+		if len(args) == 1 {
+			return a.store.WithLock(a.store.Clean)
+		}
+	case "run":
+		return a.store.WithScriptLease(func(lease *os.File) error { return a.run(lease, args[1:]) })
+	case "tools":
+		if len(args) >= 2 && args[1] == "install" && len(args) <= 3 {
+			name := ""
+			if len(args) == 3 {
+				name = args[2]
+			}
+			return a.install(name)
+		}
+	}
+	return fmt.Errorf("invalid command; see bxtr --help")
+}
+
+func main() {
+	if err := dispatch(context.Background(), os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "bxtr:", err)
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() > 0 {
+			os.Exit(exit.ExitCode())
+		}
+		os.Exit(1)
+	}
+}
