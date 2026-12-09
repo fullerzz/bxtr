@@ -42,8 +42,6 @@ Expose one-shot scripts with a repository-relative path, for example `scripts = 
 - To remove a plugin, delete its entry and sync. Reload Rex to remove its registrations from the live server.
 - `bxtr clean` prunes unused checkouts and generations. The active installation and the last generation confirmed by Baxter are retained. A reload verifies the generation and config path through the server’s `bxtr_generation` action. If the server loads a different config, Baxter reports the disk installation separately and keeps the recovery generation.
 
-For implementation milestones and acceptance criteria, see [the plan](PLAN.md).
-
 ## Runtime and verification
 
 Baxter reads declaration metadata with Lua 5.1 base, table, string, and math functions. Keep filesystem access and Rex operations inside callbacks. During module load and setup, imports search the module directory, the repository's `lua/` directory, and the repository root before Rex's usual paths. Use package-qualified module names because Rex shares its Lua module cache. Import helpers during setup for use in later action callbacks.
