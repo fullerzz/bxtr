@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -68,5 +69,66 @@ func TestCheckoutVerifiesCachedBytesAndRevision(t *testing.T) {
 				t.Fatalf("changed Checkout = %q, %v; want integrity diagnostic containing %q and %s", got, err, test.message, pin.Commit)
 			}
 		})
+	}
+}
+
+func TestFetchKeepsCommittedBytesDespiteCheckoutConversions(t *testing.T) {
+	// Settings such as core.safecrlf=true reject the fixture's LF notes.txt
+	// on add, so ignore the developer's Git configuration.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_COUNT", "0")
+	ctx := context.Background()
+	repo := t.TempDir()
+	runGit := func(args ...string) string {
+		t.Helper()
+		out, err := git(ctx, repo, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	runGit("init", "--quiet", "--template=", "--initial-branch=main")
+	runGit("config", "user.name", "Fixture")
+	runGit("config", "user.email", "fixture@example.invalid")
+	runGit("config", "commit.gpgsign", "false")
+	files := map[string]string{
+		".gitattributes": "*.png filter=rewrite\n*.txt text eol=crlf\n*.lua ident\n",
+		"image.png":      "pointer\n",
+		"notes.txt":      "one\ntwo\n",
+		"plugin.lua":     "-- $Id$\nreturn {}\n",
+	}
+	for name, content := range files {
+		mustWrite(t, filepath.Join(repo, name), content)
+	}
+	runGit("add", ".")
+	runGit("commit", "--quiet", "-m", "fixture")
+
+	// Like a global git-lfs install, a required smudge filter rewrites
+	// matching files on checkout unless Baxter disables it.
+	for i, kv := range [][2]string{
+		{"url.file://" + repo + ".insteadOf", "https://github.com/owner/repo.git"},
+		{"filter.rewrite.smudge", "tr a-z A-Z"},
+		{"filter.rewrite.required", "true"},
+	} {
+		t.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(i+1))
+		t.Setenv("GIT_CONFIG_KEY_"+strconv.Itoa(i), kv[0])
+		t.Setenv("GIT_CONFIG_VALUE_"+strconv.Itoa(i), kv[1])
+	}
+
+	s := Store{Root: t.TempDir()}
+	ref := Ref{Source: "owner/repo", Kind: "branch", Value: "main"}
+	pins, err := s.Resolve(ctx, []Ref{ref}, nil, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkout, err := s.Checkout(ctx, pins[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		if got := mustRead(t, filepath.Join(checkout, name)); got != content {
+			t.Errorf("%s = %q, want committed bytes %q", name, got, content)
+		}
 	}
 }
