@@ -37,7 +37,7 @@ Declare exactly one of `tag`, `branch`, or `commit` per repository. Use a full G
 
 Expose one-shot scripts with a repository-relative path, for example `scripts = { layout = "scripts/layout.lua" }`. A repository can supply scripts, a config module, or both. Run a script with `bxtr run OWNER/REPO layout -- branch=main`. Rex receives the original arguments and targeting environment.
 
-- `bxtr sync` restores existing pins and resolves new declarations. Sync checks cached files against the pinned Git tree. Changed files, including content rewritten by checkout filters, stop activation just as a missing tool or invalid config would.
+- `bxtr sync` restores existing pins and resolves new declarations. Checkouts hold the committed bytes. Baxter ignores the repository's Git attributes for filters, line endings, and ident expansion, so Git LFS files remain pointers. Sync checks cached files against the pinned Git tree. Changed files stop activation just as a missing tool or invalid config would.
 - `bxtr update [OWNER/REPO] [--reload]` resolves moving refs again and prints changed commits.
 - To remove a plugin, delete its entry and sync. Reload Rex to remove its registrations from the live server.
 - `bxtr clean` prunes unused checkouts and generations. The active installation and the last generation confirmed by Baxter are retained. A reload verifies the generation and config path through the server’s `bxtr_generation` action. If the server loads a different config, Baxter reports the disk installation separately and keeps the recovery generation.

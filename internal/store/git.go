@@ -127,6 +127,9 @@ func (s Store) fetch(ctx context.Context, ref Ref, revision string) (Pin, error)
 	} else if !os.IsNotExist(err) {
 		return Pin{}, err
 	}
+	if err := disableConversions(stage); err != nil {
+		return Pin{}, err
+	}
 	if _, err := git(ctx, stage, "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", "checkout", "--quiet", "--detach", commit); err != nil {
 		return Pin{}, err
 	}
@@ -140,6 +143,19 @@ func (s Store) fetch(ctx context.Context, ref Ref, revision string) (Pin, error)
 		return Pin{}, err
 	}
 	return pin, nil
+}
+
+// disableConversions makes checkout write the committed bytes. The repository's
+// .gitattributes can name smudge filters, such as Git LFS, and line-ending or
+// ident conversions that rewrite files, so verification would reject them.
+// $GIT_DIR/info/attributes takes precedence over every .gitattributes file.
+func disableConversions(repo string) error {
+	info := filepath.Join(repo, ".git", "info")
+	if err := os.MkdirAll(info, 0o755); err != nil { // #nosec G301 -- The directory is inside a private fetch staging directory.
+		return err
+	}
+	attributes := "* -filter -text -crlf -eol -ident -working-tree-encoding\n"
+	return os.WriteFile(filepath.Join(info, "attributes"), []byte(attributes), 0o644) // #nosec G306 -- Git metadata within the checkout, which keeps its staging mode.
 }
 
 // Resolve snapshots declared refs. A matching lock survives moving branches
