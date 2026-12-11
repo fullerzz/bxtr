@@ -115,10 +115,33 @@ func (a app) install(ctx context.Context, name string) error {
 			if err := executable.Install(ctx, filepath.Dir(a.list), bin, p.Tools[bin]); err != nil {
 				return fmt.Errorf("%s: %w", p.Source, err)
 			}
+			if _, err := a.resolveTool(ctx, p, bin); err != nil {
+				return err
+			}
+			if signer := p.Signers[bin]; signer != "" {
+				fmt.Printf("%s: %s ready, attested by %s\n", p.Source, bin, signer)
+				continue
+			}
 			fmt.Printf("%s: %s ready\n", p.Source, bin)
 		}
 	}
 	return nil
+}
+
+// resolveTool finds a declared executable and, when the plugin names its
+// signer, requires a GitHub attestation for its exact bytes.
+func (a app) resolveTool(ctx context.Context, p plugins.Plugin, name string) (string, error) {
+	binary, err := executable.Resolve(ctx, filepath.Dir(a.list), name, p.Tools[name])
+	if err != nil {
+		return "", fmt.Errorf("%s: %w; try bxtr tools install %s", p.Source, err, p.Source)
+	}
+	if signer := p.Signers[name]; signer != "" {
+		attestations := executable.Attestations{Dir: filepath.Join(a.store.Root, "attestations")}
+		if err := attestations.Verify(ctx, binary, p.Tools[name], signer); err != nil {
+			return "", fmt.Errorf("%s: %s: %w", p.Source, name, err)
+		}
+	}
+	return binary, nil
 }
 
 func (a app) declarations(ps []plugins.Plugin) ([]store.Ref, error) {
@@ -226,9 +249,9 @@ func (a app) resolveInstallation(ctx context.Context, ps []plugins.Plugin, pins 
 		}
 		bins := map[string]string{}
 		for _, name := range toolNames(p) {
-			bins[name], err = executable.Resolve(ctx, filepath.Dir(a.list), name, p.Tools[name])
+			bins[name], err = a.resolveTool(ctx, p, name)
 			if err != nil {
-				return nil, nil, fmt.Errorf("%s: %w; try bxtr tools install %s", p.Source, err, p.Source)
+				return nil, nil, err
 			}
 		}
 		installed = append(installed, plugins.Installed{Plugin: p, Root: root, Tools: bins})

@@ -10,11 +10,15 @@ import (
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
+
+	"bxtr/internal/executable"
 )
 
 type Plugin struct {
 	Source, Kind, Ref, Module string
 	Tools, Scripts            map[string]string
+	// Signers maps a tool to the GitHub Actions workflow that must attest it.
+	Signers map[string]string
 }
 
 var (
@@ -153,6 +157,18 @@ func parseEntry(entry *lua.LTable) (plugin Plugin, err error) {
 	plugin.Tools, err = stringMap(entry, "tools")
 	if err != nil {
 		return plugin, err
+	}
+	plugin.Signers, err = stringMap(entry, "signers")
+	if err != nil {
+		return plugin, err
+	}
+	for name, signer := range plugin.Signers {
+		if _, ok := plugin.Tools[name]; !ok {
+			return plugin, fmt.Errorf("signer for %q names no declared tool", name)
+		}
+		if !executable.ValidSigner(signer) {
+			return plugin, fmt.Errorf("signer %q must be OWNER/REPO/.github/workflows/FILE.yml", signer)
+		}
 	}
 	if plugin.Module == "" && len(plugin.Scripts) == 0 {
 		return plugin, fmt.Errorf("declare a module or one or more scripts")

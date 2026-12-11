@@ -6,7 +6,7 @@ Baxter (`bxtr`) is a Go CLI for managing Rex plugins from public GitHub reposito
 
 - `internal/plugins/` reads Lua declarations, generates the Rex loader, and validates candidate configurations.
 - `internal/store/` resolves Git revisions, verifies cached checkouts, and manages the portable lockfile, activation, and recovery.
-- `internal/executable/` resolves plugin executables through mise and handles explicit tool installation.
+- `internal/executable/` resolves plugin executables through mise, handles explicit tool installation, and verifies GitHub artifact attestations for declared signers.
 
 Go tests live beside the code they exercise. The end-to-end fixture is `tests/acceptance.sh`. See `README.md` for a working Leaf declaration.
 
