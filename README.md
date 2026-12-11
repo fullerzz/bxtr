@@ -50,7 +50,7 @@ return {
 }
 ```
 
-A signed tool needs a `github:OWNER/REPO@VERSION` spec. `bxtr tools install` and `bxtr sync` hash the executable that mise resolves and fetch its attestation from the GitHub API. They check it with Sigstore. The SLSA provenance must name that digest and come from the signer workflow at the release tag (`VERSION` or `vVERSION`) in `OWNER/REPO`. Otherwise the command stops before activation. The release must attest the extracted executable, not only its archive. Baxter records each verified digest under `$XDG_DATA_HOME/bxtr/attestations`, so later syncs rehash the file without a network request. Set `GH_TOKEN` or `GITHUB_TOKEN` to raise the GitHub API rate limit.
+A signed tool needs a `github:OWNER/REPO@VERSION` spec. `bxtr tools install` and `bxtr sync` hash the executable that mise resolves and fetch its attestation from the GitHub API. They check it with Sigstore. The SLSA provenance must name that digest. The signer workflow must run at the release tag (`VERSION` or `vVERSION`), and the certificate must name that tag of `OWNER/REPO` as its source. Otherwise the command stops before activation. The release must attest the extracted executable, not only its archive. Rex runs Baxter's read-only copy of the verified bytes, not mise's file. Baxter keeps the copies and the verified digests under `$XDG_DATA_HOME/bxtr/attestations`, so later syncs rehash the file without a network request. Set `GH_TOKEN` or `GITHUB_TOKEN` to raise the GitHub API rate limit.
 
 ### Declarations and updates
 

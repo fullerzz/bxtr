@@ -58,29 +58,76 @@ type verifiedRecord struct {
 }
 
 // Verify requires the executable at binary to carry build provenance that
-// signer produced for the release that spec names.
-func (a Attestations) Verify(ctx context.Context, binary, spec, signer string) error {
+// signer produced for the release that spec names. It returns a private copy
+// of the verified bytes, so a later change to binary cannot reach Rex.
+func (a Attestations) Verify(ctx context.Context, binary, spec, signer string) (string, error) {
 	want, err := attestedRelease(spec, signer)
 	if err != nil {
-		return err
+		return "", err
 	}
-	digest, err := fileDigest(binary)
+	staged, digest, err := a.stage(binary)
 	if err != nil {
-		return err
+		return "", err
 	}
+	defer func() { _ = os.Remove(staged) }()
 	record := filepath.Join(a.Dir, "verified", digest+".json")
-	if cached, err := os.ReadFile(record); err == nil { // #nosec G304 -- digest is a hex SHA-256 under Baxter's data directory.
-		var got verifiedRecord
-		if json.Unmarshal(cached, &got) == nil && got == want {
-			return nil
+	cached, err := os.ReadFile(record) // #nosec G304 -- digest is a hex SHA-256 under Baxter's data directory.
+	var got verifiedRecord
+	switch {
+	case err == nil && json.Unmarshal(cached, &got) == nil && got == want:
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		return "", err
+	default:
+		if err := a.verifyDigest(ctx, digest, want); err != nil {
+			return "", fmt.Errorf("verify %s (sha256:%s): %w", binary, digest, err)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+		if err := writeRecord(record, want); err != nil {
+			return "", err
+		}
 	}
-	if err := a.verifyDigest(ctx, digest, want); err != nil {
-		return fmt.Errorf("verify %s (sha256:%s): %w", binary, digest, err)
+	return a.install(staged, digest, filepath.Base(binary))
+}
+
+// stage copies binary into Baxter's data directory and hashes the copy.
+func (a Attestations) stage(binary string) (string, string, error) {
+	source, err := os.Open(binary) // #nosec G304 -- mise resolved this executable for the declared tool.
+	if err != nil {
+		return "", "", err
 	}
-	return writeRecord(record, want)
+	defer func() { _ = source.Close() }()
+	dir := filepath.Join(a.Dir, "bin")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", "", err
+	}
+	staged, err := os.CreateTemp(dir, ".staged-*")
+	if err != nil {
+		return "", "", err
+	}
+	hash := sha256.New()
+	_, err = io.Copy(io.MultiWriter(staged, hash), source)
+	err = errors.Join(err, staged.Chmod(0500), staged.Close())
+	if err != nil {
+		_ = os.Remove(staged.Name())
+		return "", "", fmt.Errorf("copy %s: %w", binary, err)
+	}
+	return staged.Name(), hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// install moves the verified copy to a path named by its digest. An existing
+// copy stays only while its bytes still match.
+func (a Attestations) install(staged, digest, name string) (string, error) {
+	dir := filepath.Join(a.Dir, "bin", digest)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	target := filepath.Join(dir, name)
+	if existing, err := fileDigest(target); err == nil && existing == digest {
+		return target, nil
+	}
+	if err := os.Rename(staged, target); err != nil {
+		return "", err
+	}
+	return target, nil
 }
 
 func attestedRelease(spec, signer string) (verifiedRecord, error) {
@@ -112,6 +159,20 @@ func fileDigest(path string) (string, error) {
 }
 
 func (a Attestations) verifyDigest(ctx context.Context, digest string, want verifiedRecord) error {
+	refs := releaseRefs(want.Version)
+	return a.verifyRelease(ctx, digest, want, refs, refs)
+}
+
+// releaseRefs lists the tags a release of version may have, with or without a
+// v prefix.
+func releaseRefs(version string) []string {
+	return []string{"refs/tags/" + version, "refs/tags/v" + version}
+}
+
+// verifyRelease requires provenance whose signing workflow ran at one of
+// signerRefs and whose source was one of sourceRefs. A reusable workflow at a
+// release tag can build a branch, so the two are checked separately.
+func (a Attestations) verifyRelease(ctx context.Context, digest string, want verifiedRecord, signerRefs, sourceRefs []string) error {
 	bundles, err := a.fetch(ctx, want.Repository, digest)
 	if err != nil {
 		return err
@@ -127,26 +188,32 @@ func (a Attestations) verifyDigest(ctx context.Context, digest string, want veri
 	if err != nil {
 		return err
 	}
-	// The workflow must run from the release tag, with or without a v prefix.
-	san, err := verify.NewSANMatcher("", "^"+regexp.QuoteMeta("https://github.com/"+want.Signer+"@refs/tags/")+"v?"+regexp.QuoteMeta(want.Version)+"$")
-	if err != nil {
-		return err
-	}
 	issuer, err := verify.NewIssuerMatcher(githubIssuer, "")
 	if err != nil {
 		return err
 	}
-	identity, err := verify.NewCertificateIdentity(san, issuer, certificate.Extensions{
-		SourceRepositoryURI: "https://github.com/" + want.Repository,
-	})
-	if err != nil {
-		return err
+	options := make([]verify.PolicyOption, 0, len(signerRefs)*len(sourceRefs))
+	for _, signerRef := range signerRefs {
+		san, err := verify.NewSANMatcher("https://github.com/"+want.Signer+"@"+signerRef, "")
+		if err != nil {
+			return err
+		}
+		for _, sourceRef := range sourceRefs {
+			identity, err := verify.NewCertificateIdentity(san, issuer, certificate.Extensions{
+				SourceRepositoryURI: "https://github.com/" + want.Repository,
+				SourceRepositoryRef: sourceRef,
+			})
+			if err != nil {
+				return err
+			}
+			options = append(options, verify.WithCertificateIdentity(identity))
+		}
 	}
 	raw, err := hex.DecodeString(digest)
 	if err != nil {
 		return err
 	}
-	policy := verify.NewPolicy(verify.WithArtifactDigest("sha256", raw), verify.WithCertificateIdentity(identity))
+	policy := verify.NewPolicy(verify.WithArtifactDigest("sha256", raw), options...)
 	var failures []error
 	for _, b := range bundles {
 		result, err := verifier.Verify(b, policy)

@@ -83,6 +83,20 @@ func TestVerifyDigestRejectsMismatchedPolicy(t *testing.T) {
 	}
 }
 
+func TestVerifyReleaseRejectsSourceFromAnotherRef(t *testing.T) {
+	a, _ := fixtureAttestations(t, false)
+	want, err := attestedRelease(fixtureSpec, fixtureSigner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A reusable workflow at the release tag could build another ref of the
+	// source repository; the signer ref alone must not pass.
+	err = a.verifyRelease(t.Context(), fixtureDigest, want, []string{"refs/tags/v0.2.0"}, []string{"refs/heads/main"})
+	if err == nil || !strings.Contains(err.Error(), "expected SourceRepositoryRef") {
+		t.Fatalf("verifyRelease error = %v; want a source ref mismatch", err)
+	}
+}
+
 func TestVerifyDigestRejectsOtherSourceRepository(t *testing.T) {
 	a, _ := fixtureAttestations(t, true)
 	want, err := attestedRelease(fixtureSpec, fixtureSigner)
@@ -115,7 +129,7 @@ func TestVerifyRejectsUnattestedExecutable(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("unsigned"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := a.Verify(t.Context(), binary, fixtureSpec, fixtureSigner)
+	_, err := a.Verify(t.Context(), binary, fixtureSpec, fixtureSigner)
 	if err == nil || !strings.Contains(err.Error(), "publishes no attestation") {
 		t.Fatalf("Verify error = %v", err)
 	}
@@ -124,6 +138,9 @@ func TestVerifyRejectsUnattestedExecutable(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(a.Dir, "verified")); len(entries) != 0 {
 		t.Fatalf("Verify recorded a failed executable: %v", entries)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(a.Dir, "bin")); len(entries) != 0 {
+		t.Fatalf("Verify kept a copy of a failed executable: %v", entries)
 	}
 }
 
@@ -144,13 +161,17 @@ func TestVerifyReusesRecordOnlyForTheSamePolicy(t *testing.T) {
 	if err := writeRecord(filepath.Join(a.Dir, "verified", digest+".json"), want); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Verify(t.Context(), binary, fixtureSpec, fixtureSigner); err != nil {
+	verified, err := a.Verify(t.Context(), binary, fixtureSpec, fixtureSigner)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if want := filepath.Join(a.Dir, "bin", digest, "rex-sesh"); verified != want {
+		t.Fatalf("Verify = %q; want Baxter's copy %q", verified, want)
 	}
 	if *requests != 0 {
 		t.Fatalf("Verify fetched attestations for a recorded digest")
 	}
-	if err := a.Verify(t.Context(), binary, "github:fullerzz/rex-plugin-sesh@0.3.0", fixtureSigner); err == nil {
+	if _, err := a.Verify(t.Context(), binary, "github:fullerzz/rex-plugin-sesh@0.3.0", fixtureSigner); err == nil {
 		t.Fatal("Verify reused a record for another release")
 	}
 	if *requests != 1 {
@@ -160,8 +181,15 @@ func TestVerifyReusesRecordOnlyForTheSamePolicy(t *testing.T) {
 	if err := os.WriteFile(binary, []byte("replaced"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Verify(t.Context(), binary, fixtureSpec, fixtureSigner); err == nil {
+	if _, err := a.Verify(t.Context(), binary, fixtureSpec, fixtureSigner); err == nil {
 		t.Fatal("Verify accepted replaced bytes")
+	}
+	// Rex keeps running the copy that was verified.
+	if got, err := os.ReadFile(verified); err != nil || string(got) != "verified earlier" { // #nosec G304 -- Verify returned a path under the test directory.
+		t.Fatalf("verified copy = %q, %v", got, err)
+	}
+	if info, err := os.Stat(verified); err != nil || info.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("verified copy is not executable: %v, %v", info, err)
 	}
 }
 

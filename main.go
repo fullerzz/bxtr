@@ -128,8 +128,8 @@ func (a app) install(ctx context.Context, name string) error {
 	return nil
 }
 
-// resolveTool finds a declared executable and, when the plugin names its
-// signer, requires a GitHub attestation for its exact bytes.
+// resolveTool finds a declared executable. When the plugin names its signer,
+// it requires a GitHub attestation and returns Baxter's copy of those bytes.
 func (a app) resolveTool(ctx context.Context, p plugins.Plugin, name string) (string, error) {
 	binary, err := executable.Resolve(ctx, filepath.Dir(a.list), name, p.Tools[name])
 	if err != nil {
@@ -137,7 +137,8 @@ func (a app) resolveTool(ctx context.Context, p plugins.Plugin, name string) (st
 	}
 	if signer := p.Signers[name]; signer != "" {
 		attestations := executable.Attestations{Dir: filepath.Join(a.store.Root, "attestations")}
-		if err := attestations.Verify(ctx, binary, p.Tools[name], signer); err != nil {
+		binary, err = attestations.Verify(ctx, binary, p.Tools[name], signer)
+		if err != nil {
 			return "", fmt.Errorf("%s: %s: %w", p.Source, name, err)
 		}
 	}
