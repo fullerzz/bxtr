@@ -132,6 +132,9 @@ func TestVerifyDigestFollowsAttestationPages(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cursor := r.URL.Query().Get("after")
 		cursors = append(cursors, cursor)
+		if got := r.URL.Query().Get("predicate_type"); got != "provenance" {
+			t.Errorf("predicate_type = %q; want only provenance bundles", got)
+		}
 		if cursor == "" {
 			// The token must not follow the link to another address.
 			w.Header().Add("Link", `<https://docs.github.com/versions>; rel="deprecation"`)

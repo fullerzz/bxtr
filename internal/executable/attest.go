@@ -265,7 +265,9 @@ func (a Attestations) fetch(ctx context.Context, repository, digest, cursor stri
 	if err != nil {
 		return nil, "", err
 	}
-	query := url.Values{"per_page": {"100"}}
+	// Provenance bundles are small. Other predicates, such as an SBOM, can be
+	// megabytes each and would push a page past maxResponse.
+	query := url.Values{"predicate_type": {"provenance"}, "per_page": {"30"}}
 	if cursor != "" {
 		query.Set("after", cursor)
 	}
