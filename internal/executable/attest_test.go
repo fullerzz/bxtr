@@ -91,8 +91,8 @@ func TestVerifyDigestRejectsOtherSourceRepository(t *testing.T) {
 	}
 	want.Repository = "someone/rex-plugin-sesh"
 	err = a.verifyDigest(t.Context(), fixtureDigest, want)
-	if err == nil {
-		t.Fatal("verifyDigest accepted provenance from another repository")
+	if err == nil || !strings.Contains(err.Error(), "expected SourceRepositoryURI") {
+		t.Fatalf("verifyDigest error = %v; want a source repository mismatch", err)
 	}
 }
 
@@ -103,8 +103,9 @@ func TestVerifyDigestRejectsOtherArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := strings.Repeat("0", 64)
-	if err := a.verifyDigest(t.Context(), other, want); err == nil {
-		t.Fatal("verifyDigest accepted an attestation for another artifact")
+	err = a.verifyDigest(t.Context(), other, want)
+	if err == nil || !strings.Contains(err.Error(), "artifact digest does not match") {
+		t.Fatalf("verifyDigest error = %v; want a digest mismatch", err)
 	}
 }
 
