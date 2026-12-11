@@ -26,6 +26,8 @@ const (
 	githubIssuer   = "https://token.actions.githubusercontent.com"
 	slsaProvenance = "https://slsa.dev/provenance/v1"
 	maxResponse    = 16 << 20
+	// maxPages bounds how far Verify follows GitHub's attestation pages.
+	maxPages = 50
 )
 
 var (
@@ -70,7 +72,7 @@ func (a Attestations) Verify(ctx context.Context, binary, spec, signer string) (
 		return "", err
 	}
 	defer func() { _ = os.Remove(staged) }()
-	record := filepath.Join(a.Dir, "verified", digest+".json")
+	record := a.recordPath(digest, want)
 	cached, err := os.ReadFile(record) // #nosec G304 -- digest is a hex SHA-256 under Baxter's data directory.
 	var got verifiedRecord
 	switch {
@@ -86,6 +88,13 @@ func (a Attestations) Verify(ctx context.Context, binary, spec, signer string) (
 		}
 	}
 	return a.install(staged, digest, filepath.Base(binary))
+}
+
+// recordPath names the record of one policy for digest. Declarations that share
+// bytes under different releases or signers each keep their own record.
+func (a Attestations) recordPath(digest string, want verifiedRecord) string {
+	policy := sha256.Sum256([]byte(want.Repository + "\n" + want.Version + "\n" + want.Signer))
+	return filepath.Join(a.Dir, "verified", digest, hex.EncodeToString(policy[:])+".json")
 }
 
 // stage copies binary into Baxter's data directory and hashes the copy.
@@ -159,24 +168,28 @@ func fileDigest(path string) (string, error) {
 }
 
 func (a Attestations) verifyDigest(ctx context.Context, digest string, want verifiedRecord) error {
-	refs := releaseRefs(want.Version)
-	return a.verifyRelease(ctx, digest, want, refs, refs)
+	return a.verifyRelease(ctx, digest, want, releaseRefs(want.Version))
 }
+
+// provenanceRef is the Git ref the signing workflow ran at and the ref of the
+// source it built.
+type provenanceRef struct{ signer, source string }
 
 // releaseRefs lists the tags a release of version may have, with or without a
-// v prefix.
-func releaseRefs(version string) []string {
-	return []string{"refs/tags/" + version, "refs/tags/v" + version}
+// v prefix. The two spellings are distinct tags that can point at different
+// commits, so the workflow and the source must share one of them.
+func releaseRefs(version string) []provenanceRef {
+	refs := make([]provenanceRef, 0, 2)
+	for _, tag := range []string{version, "v" + version} {
+		refs = append(refs, provenanceRef{signer: "refs/tags/" + tag, source: "refs/tags/" + tag})
+	}
+	return refs
 }
 
-// verifyRelease requires provenance whose signing workflow ran at one of
-// signerRefs and whose source was one of sourceRefs. A reusable workflow at a
-// release tag can build a branch, so the two are checked separately.
-func (a Attestations) verifyRelease(ctx context.Context, digest string, want verifiedRecord, signerRefs, sourceRefs []string) error {
-	bundles, err := a.fetch(ctx, want.Repository, digest)
-	if err != nil {
-		return err
-	}
+// verifyRelease requires provenance that matches one of refs in both its
+// signing workflow and its source. A reusable workflow at a release tag can
+// build a branch, so the certificate's source ref is checked as well.
+func (a Attestations) verifyRelease(ctx context.Context, digest string, want verifiedRecord, refs []provenanceRef) error {
 	trusted, err := a.trustedRoot(ctx)
 	if err != nil {
 		return fmt.Errorf("load Sigstore trusted root: %w", err)
@@ -192,22 +205,20 @@ func (a Attestations) verifyRelease(ctx context.Context, digest string, want ver
 	if err != nil {
 		return err
 	}
-	options := make([]verify.PolicyOption, 0, len(signerRefs)*len(sourceRefs))
-	for _, signerRef := range signerRefs {
-		san, err := verify.NewSANMatcher("https://github.com/"+want.Signer+"@"+signerRef, "")
+	options := make([]verify.PolicyOption, 0, len(refs))
+	for _, ref := range refs {
+		san, err := verify.NewSANMatcher("https://github.com/"+want.Signer+"@"+ref.signer, "")
 		if err != nil {
 			return err
 		}
-		for _, sourceRef := range sourceRefs {
-			identity, err := verify.NewCertificateIdentity(san, issuer, certificate.Extensions{
-				SourceRepositoryURI: "https://github.com/" + want.Repository,
-				SourceRepositoryRef: sourceRef,
-			})
-			if err != nil {
-				return err
-			}
-			options = append(options, verify.WithCertificateIdentity(identity))
+		identity, err := verify.NewCertificateIdentity(san, issuer, certificate.Extensions{
+			SourceRepositoryURI: "https://github.com/" + want.Repository,
+			SourceRepositoryRef: ref.source,
+		})
+		if err != nil {
+			return err
 		}
+		options = append(options, verify.WithCertificateIdentity(identity))
 	}
 	raw, err := hex.DecodeString(digest)
 	if err != nil {
@@ -215,31 +226,52 @@ func (a Attestations) verifyRelease(ctx context.Context, digest string, want ver
 	}
 	policy := verify.NewPolicy(verify.WithArtifactDigest("sha256", raw), options...)
 	var failures []error
-	for _, b := range bundles {
-		result, err := verifier.Verify(b, policy)
-		if err == nil && (result.Statement == nil || result.Statement.GetPredicateType() != slsaProvenance) {
-			err = fmt.Errorf("attestation predicate is not %s", slsaProvenance)
+	// GitHub pages its attestations, and the one that matches can be on any page.
+	cursor := ""
+	for range maxPages {
+		bundles, next, err := a.fetch(ctx, want.Repository, digest, cursor)
+		if err != nil {
+			return err
 		}
-		if err == nil {
-			return nil
+		for _, b := range bundles {
+			result, err := verifier.Verify(b, policy)
+			if err == nil && (result.Statement == nil || result.Statement.GetPredicateType() != slsaProvenance) {
+				err = fmt.Errorf("attestation predicate is not %s", slsaProvenance)
+			}
+			if err == nil {
+				return nil
+			}
+			failures = append(failures, err)
 		}
-		failures = append(failures, err)
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	if len(failures) == 0 {
+		return fmt.Errorf("%s publishes no attestation bundle for this executable", want.Repository)
 	}
 	return fmt.Errorf("no attestation from %s for release %s verified: %w", want.Signer, want.Version, errors.Join(failures...))
 }
 
-func (a Attestations) fetch(ctx context.Context, repository, digest string) ([]*bundle.Bundle, error) {
+// fetch reads one page of the attestations for digest. It returns the cursor
+// of the next page, or "" after the last one.
+func (a Attestations) fetch(ctx context.Context, repository, digest, cursor string) ([]*bundle.Bundle, string, error) {
 	api := a.API
 	if api == "" {
 		api = "https://api.github.com"
 	}
 	endpoint, err := url.JoinPath(api, "repos", repository, "attestations", "sha256:"+digest)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	query := url.Values{"per_page": {"100"}}
+	if cursor != "" {
+		query.Set("after", cursor)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	request.Header.Set("Accept", "application/vnd.github+json")
 	request.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -255,19 +287,19 @@ func (a Attestations) fetch(ctx context.Context, repository, digest string) ([]*
 	}
 	response, err := client.Do(request) // #nosec G704 -- The request targets the configured GitHub API.
 	if err != nil {
-		return nil, fmt.Errorf("fetch attestations: %w", err)
+		return nil, "", fmt.Errorf("fetch attestations: %w", err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse))
 	if err != nil {
-		return nil, fmt.Errorf("fetch attestations: %w", err)
+		return nil, "", fmt.Errorf("fetch attestations: %w", err)
 	}
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		return nil, fmt.Errorf("%s publishes no attestation for this executable", repository)
+		return nil, "", fmt.Errorf("%s publishes no attestation for this executable", repository)
 	default:
-		return nil, fmt.Errorf("fetch attestations from %s: %s: %s", endpoint, response.Status, strings.TrimSpace(string(body)))
+		return nil, "", fmt.Errorf("fetch attestations from %s: %s: %s", endpoint, response.Status, strings.TrimSpace(string(body)))
 	}
 	var page struct {
 		Attestations []struct {
@@ -275,7 +307,7 @@ func (a Attestations) fetch(ctx context.Context, repository, digest string) ([]*
 		} `json:"attestations"`
 	}
 	if err := json.Unmarshal(body, &page); err != nil {
-		return nil, fmt.Errorf("read attestations: %w", err)
+		return nil, "", fmt.Errorf("read attestations: %w", err)
 	}
 	bundles := make([]*bundle.Bundle, 0, len(page.Attestations))
 	for _, item := range page.Attestations {
@@ -284,14 +316,30 @@ func (a Attestations) fetch(ctx context.Context, repository, digest string) ([]*
 		}
 		var b bundle.Bundle
 		if err := b.UnmarshalJSON(item.Bundle); err != nil {
-			return nil, fmt.Errorf("read attestation bundle: %w", err)
+			return nil, "", fmt.Errorf("read attestation bundle: %w", err)
 		}
 		bundles = append(bundles, &b)
 	}
-	if len(bundles) == 0 {
-		return nil, fmt.Errorf("%s publishes no attestation bundle for this executable", repository)
+	return bundles, nextCursor(response.Header), nil
+}
+
+// nextCursor reads the cursor of the next page from a Link header. Only the
+// cursor is used, so the token never follows a link to another address.
+func nextCursor(header http.Header) string {
+	for _, value := range header.Values("Link") {
+		for link := range strings.SplitSeq(value, ",") {
+			target, params, found := strings.Cut(link, ";")
+			if !found || !strings.Contains(params, `rel="next"`) {
+				continue
+			}
+			next, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
+			if err != nil {
+				continue
+			}
+			return next.Query().Get("after")
+		}
 	}
-	return bundles, nil
+	return ""
 }
 
 func (a Attestations) trustedRoot(ctx context.Context) (*root.TrustedRoot, error) {
