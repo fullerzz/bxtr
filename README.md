@@ -4,7 +4,7 @@
 
 ## Get started
 
-Build with Go 1.24 or newer using `go build -o bxtr .`. Put the binary on your PATH. Baxter uses Git for downloads, Rex for config validation and execution, and mise for plugins that declare managed executables.
+Build with Go 1.27 or newer using `go build -o bxtr .`. Put the binary on your PATH. Baxter uses Git for downloads, Rex for config validation and execution, and mise for plugins that declare managed executables.
 
 1. Create `~/.config/bxtr/plugins.lua` (under `$XDG_CONFIG_HOME` when set). Start with the Leaf example below, or use `bxtr entry OWNER/REPO` to print an entry to edit.
 2. Run `bxtr init` and place the printed line in your Rex `init.lua`. Place it before or after your own registrations according to the load order you want. The config check uses `REX_CONFIG` when set.
@@ -30,6 +30,27 @@ return {
 ```
 
 For a tool selected by your mise config, use `tools = { leaf = "active" }`. Baxter resolves it from the plugin list's directory during sync. You can also omit `tools` and supply your existing executable path in the setup callback.
+
+### Attested release binaries
+
+mise checks a GitHub release's artifact attestation when one exists, but installs an asset without one. To require one, name the workflow that must have signed the tool in `signers`:
+
+```lua
+return {
+  {
+    source = "fullerzz/rex-plugin-sesh",
+    tag = "v0.2.0",
+    module = "lua/rex-sesh/init.lua",
+    tools = { ["rex-sesh"] = "github:fullerzz/rex-plugin-sesh@0.2.0" },
+    signers = { ["rex-sesh"] = "fullerzz/rex-plugin-sesh/.github/workflows/release.yml" },
+    setup = function(plugin, ctx)
+      plugin.setup({ bin = ctx.tools["rex-sesh"] })
+    end,
+  },
+}
+```
+
+A signed tool needs a `github:OWNER/REPO@VERSION` spec. `bxtr tools install` and `bxtr sync` hash the executable that mise resolves and fetch its attestation from the GitHub API. They check it with Sigstore. The SLSA provenance must name that digest. The signer workflow must run at the release tag (`VERSION` or `vVERSION`), and the certificate must name that tag of `OWNER/REPO` as its source. Otherwise the command stops before activation. The release must attest the extracted executable, not only its archive. Rex runs Baxter's read-only copy of the verified bytes, not mise's file. Baxter keeps the copies and the verified digests under `$XDG_DATA_HOME/bxtr/attestations`, so later syncs rehash the file without a network request. Set `GH_TOKEN` or `GITHUB_TOKEN` to raise the GitHub API rate limit.
 
 ### Declarations and updates
 
