@@ -6,3 +6,6 @@ coverage.out
 scratch/
 mise.local.toml
 .envrc
+
+/.venv/
+/site/
