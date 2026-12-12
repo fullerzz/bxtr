@@ -168,7 +168,7 @@ run_install_block() {
 
 render_install_block true
 if run_install_block 'gh attestation verify' ||
-  ! grep -Fxq 'gh attestation verify bxtr_1.2.3_darwin_arm64.tar.gz --repo owner/repo --signer-workflow owner/repo/.github/workflows/release.yml' "$install_log" ||
+  ! grep -Fxq 'gh attestation verify bxtr_1.2.3_darwin_arm64.tar.gz --repo owner/repo --signer-workflow owner/repo/.github/workflows/release.yml --source-ref refs/tags/v1.2.3' "$install_log" ||
   grep -Eq '^(tar|mkdir|install) ' "$install_log"; then
   echo 'generated install instructions must not extract an archive that fails provenance verification' >&2
   exit 1

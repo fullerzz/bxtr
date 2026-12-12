@@ -259,7 +259,7 @@ jobs:
             echo "gh release download ${tag} --repo ${GITHUB_REPOSITORY} --pattern '${archive}' --pattern checksums.txt &&"
             echo "  shasum -a 256 --check --ignore-missing checksums.txt &&"
             if [ "$ATTESTED" = true ]; then
-              echo "  gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml &&"
+              echo "  gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref refs/tags/${tag} &&"
             fi
             echo "  tar -xzf ${archive} &&"
             echo "  mkdir -p ~/.local/bin &&"
@@ -270,8 +270,10 @@ jobs:
           If a browser downloaded the archive on macOS, clear the quarantine
           flag: `xattr -d com.apple.quarantine ~/.local/bin/bxtr`.
 
-          Then keep `~/.local/bin` on your `PATH` and run `bxtr init` to print
-          the line for your Rex configuration.
+          Then put `~/.local/bin` on your `PATH` with
+          `export PATH="$HOME/.local/bin:$PATH"`, keep it there for future
+          sessions, and run `bxtr init` to print the line for your Rex
+          configuration.
           NOTES
             echo
             echo "Version: ${version}"
