@@ -77,6 +77,26 @@ if ! grep -Fq 'cat dist/release/checksums.txt' "$workflow" ||
   exit 1
 fi
 # shellcheck disable=SC2016 # Match the workflow's literal shell variables.
+if ! grep -Fq 'cp README.md LICENSE "dist/work/${name}/"' "$workflow" ||
+  ! grep -Fq 'test -f "$packaged/LICENSE"' "$workflow" ||
+  [ ! -f "$repo_root/LICENSE" ]; then
+  echo 'release archives must include README.md and LICENSE' >&2
+  exit 1
+fi
+# The version reaches the binary only through -ldflags -X, and the smoke test
+# checks that the packaged binary reports it.
+# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
+if ! grep -Fq -- '-ldflags "-s -w -X main.version=${version}"' "$workflow" ||
+  ! grep -Fq 'test "$("$binary" --version)" = "bxtr ${version}"' "$workflow"; then
+  echo 'release builds must inject the tag version into main.version and check it' >&2
+  exit 1
+fi
+(cd "$repo_root" && CGO_ENABLED=0 go build -ldflags "-X main.version=1.2.3" -o "$tmp/bxtr" .)
+if [ "$("$tmp/bxtr" --version)" != 'bxtr 1.2.3' ]; then
+  echo 'release build flags must inject the tag version into the binary' >&2
+  exit 1
+fi
+# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
 if ! grep -Fq 'cp "$BUNDLE_PATH" "dist/release/bxtr_${VERSION}.sigstore.json"' "$workflow"; then
   echo 'release assets must include the attestation bundle' >&2
   exit 1

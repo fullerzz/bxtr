@@ -173,10 +173,10 @@ jobs:
             GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
               go build \
                 -trimpath \
-                -ldflags "-s -w" \
+                -ldflags "-s -w -X main.version=${version}" \
                 -o "$out" \
                 .
-            cp README.md "dist/work/${name}/"
+            cp README.md LICENSE "dist/work/${name}/"
             tar -C dist/work -czf "dist/release/${name}.tar.gz" "$name"
           done
           smoke_dir=$(mktemp -d)
@@ -186,6 +186,8 @@ jobs:
           binary="$packaged/bin/bxtr"
           test -x "$binary"
           test -f "$packaged/README.md"
+          test -f "$packaged/LICENSE"
+          test "$("$binary" --version)" = "bxtr ${version}"
           usage=$("$binary" --help)
           grep -Fq 'bxtr init' <<< "$usage"
           (cd dist/release && sha256sum -- *.tar.gz > checksums.txt)
@@ -246,8 +248,8 @@ jobs:
             echo
             echo "## Install"
             echo
-            echo "Each archive holds \`bin/bxtr\` and \`README.md\`. Choose the archive"
-            echo "for your OS (\`darwin\` or \`linux\`) and CPU (\`arm64\` or \`amd64\`)."
+            echo "Each archive holds \`bin/bxtr\`, \`README.md\` and \`LICENSE\`. Choose the"
+            echo "archive for your OS (\`darwin\` or \`linux\`) and CPU (\`arm64\` or \`amd64\`)."
             echo "This example installs the macOS Apple silicon build at"
             echo "\`~/.local/bin/bxtr\`:"
             echo

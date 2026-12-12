@@ -1,7 +1,7 @@
 # Download a Baxter release
 
 Each [GitHub release](https://github.com/fullerzz/bxtr/releases) attaches a `bxtr_<version>_<os>_<arch>.tar.gz` archive for Linux and macOS on `amd64` and `arm64`.
-Each archive holds `bin/bxtr` and `README.md`. `checksums.txt` lists the SHA-256 digest of every archive.
+Each archive holds `bin/bxtr`, `README.md`, and `LICENSE`. `checksums.txt` lists the SHA-256 digest of every archive.
 
 The Release workflow builds the archives in GitHub Actions and records signed build provenance for each archive and for the `bin/bxtr` inside it.
 GitHub records provenance only while the repository is public, so a release from a private repository has checksums but no provenance and no bundle.
@@ -30,6 +30,7 @@ Each command runs only if the one before it succeeds, so an archive that fails v
 `--signer-workflow` accepts only provenance signed by the Release workflow, not by another workflow in the repository.
 
 If a browser downloaded the archive on macOS, clear the quarantine flag with `xattr -d com.apple.quarantine ~/.local/bin/bxtr`.
+Run `bxtr --version` to confirm the release you installed.
 Then continue with [Install Leaf with Baxter](index.md#2-declare-leaf).
 
 ## Verify with the attestation bundle

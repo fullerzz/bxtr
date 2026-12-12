@@ -1,6 +1,8 @@
 # Commands
 
 `bxtr --help`, `bxtr -h`, `bxtr help`, and `bxtr` print the command list.
+`bxtr --version` prints the version, such as `bxtr 0.1.0` for a [release build](download.md).
+A build from source prints the version Go derives from the Git checkout, or `dev`.
 Brackets mark optional arguments. `OWNER/REPO` identifies a public GitHub repository.
 
 ## bxtr init
