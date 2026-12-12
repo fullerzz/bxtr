@@ -23,6 +23,8 @@ nav = [
 
 [project.theme]
 variant = "modern"
+logo = "assets/baxter-logo.png"
+favicon = "assets/baxter-favicon.png"
 features = [
   "content.action.edit",
   "content.code.copy",
@@ -31,9 +33,6 @@ features = [
   "search.highlight",
   "toc.follow",
 ]
-
-[project.theme.icon]
-logo = "material/puzzle"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"

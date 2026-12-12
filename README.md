@@ -1,4 +1,4 @@
-# Baxter
+# ![Baxter](assets/baxter-banner.png)
 
 `bxtr` installs Lua modules and one-shot scripts for Rex from public GitHub repositories on macOS and Linux.
 Baxter records the Git commits in `plugins.lock.json` so you can restore them on another machine.
@@ -46,6 +46,8 @@ Run `mise install` to install the pinned development tools.
 | `mise exec -- prek run --all-files` | Runs the hooks on all files. |
 
 ### Documentation site
+
+The PNG images use Git LFS. If you cloned without Git LFS, install it and run `git lfs install` and `git lfs pull` before building the site.
 
 Run `just serve-docs` to [preview the site locally](http://localhost:8000/bxtr/).
 Use `just build-docs` for a clean, strict build in `site/`. Both recipes use the locked Zensical environment.
