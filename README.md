@@ -52,6 +52,10 @@ The PNG images use Git LFS. If you cloned without Git LFS, install it and run `g
 Run `just serve-docs` to [preview the site locally](http://localhost:8000/bxtr/).
 Use `just build-docs` for a clean, strict build in `site/`. Both recipes use the locked Zensical environment.
 
-The Docs workflow builds pull requests and deploys from `main`.
-To enable [GitHub Pages](https://fullerzz.github.io/bxtr/), open **Settings** and select **Pages**.
-Under **Build and deployment**, select **GitHub Actions** as the source.
+The Docs workflow builds pull requests and pushes to `main`. Publishing is off by default.
+To publish from `main`, a maintainer must first confirm that the repository's plan supports Pages
+and that the site's visibility is appropriate. A private repository can have a public site.
+
+1. In **Settings → Pages**, select **GitHub Actions** as the source.
+2. In **Settings → Secrets and variables → Actions → Variables**, set the repository variable `PUBLISH_DOCS` to `true`.
+3. Run the **Docs** workflow on `main` or push to `main`, then check the [published site](https://fullerzz.github.io/bxtr/).

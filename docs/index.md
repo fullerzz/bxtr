@@ -7,7 +7,8 @@ This tutorial assumes you have no `plugins.lua` yet. If you already use Baxter, 
 
 ## 1. Build Baxter
 
-Run these commands in a directory where you can clone the repository.
+You need read access to [the Baxter repository](https://github.com/fullerzz/bxtr).
+If it is private, authenticate Git with a GitHub account that has access before cloning.
 
 ```sh
 git clone https://github.com/fullerzz/bxtr.git
