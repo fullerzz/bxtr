@@ -1,0 +1,356 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  # Run by hand on the tag itself: gh workflow run release.yml --ref vX.Y.Z.
+  # The provenance names the ref and commit the run started on, so a run
+  # started on a branch can't release a tag.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test before release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.release-ref.outputs.tag }}
+      commit: ${{ steps.verify-ref.outputs.commit }}
+    steps:
+      - name: Resolve release ref
+        id: release-ref
+        shell: bash
+        env:
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          ref="$EVENT_REF"
+          case "$ref" in
+            refs/tags/*) tag=${ref#refs/tags/} ;;
+            *)
+              echo "Release must run on a tag ref, got: $ref" >&2
+              echo 'Push the tag, or run: gh workflow run release.yml --ref vX.Y.Z' >&2
+              exit 1
+              ;;
+          esac
+          # The tag is the only version source: vMAJOR.MINOR.PATCH, optionally
+          # with a -PRERELEASE suffix.
+          version_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ ! "$tag" =~ $version_re ]]; then
+            echo "Release tag must be vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-PRERELEASE, got: $tag" >&2
+            exit 1
+          fi
+          if ! git check-ref-format "$ref" >/dev/null; then
+            echo "Invalid release tag ref: $ref" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout workflow source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify and check out requested tag commit
+        id: verify-ref
+        shell: bash
+        env:
+          RELEASE_REF: ${{ steps.release-ref.outputs.ref }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Only a tag on main is released.
+          commit=$(bash .github/scripts/checkout-release-ref.sh "$RELEASE_REF" refs/remotes/origin/main)
+          # The attestation names the commit this run started on, so it must
+          # be the commit that gets built.
+          if ! event_commit=$(git rev-parse --verify --quiet "${EVENT_SHA}^{commit}") ||
+            [ "$event_commit" != "$commit" ]; then
+            echo "Workflow ran on ${EVENT_SHA}, but $RELEASE_REF is $commit" >&2
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      # The release jobs skip the tool cache so that no cache entry written by
+      # another workflow run can reach a signed build.
+      - name: Set up mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install: true
+
+      - name: Verify
+        run: |
+          go mod download
+          just check
+          ./bin/bxtr --help
+
+  release:
+    name: Build release assets
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      commit: ${{ needs.test.outputs.commit }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.test.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify immutable release commit
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ needs.test.outputs.commit }}
+        run: |
+          set -euo pipefail
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$EXPECTED_COMMIT" ]; then
+            echo "Checked-out HEAD $head does not match verified release commit $EXPECTED_COMMIT" >&2
+            exit 1
+          fi
+
+      - name: Set up mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install: true
+
+      - name: Resolve version
+        id: meta
+        shell: bash
+        env:
+          TAG: ${{ needs.test.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # The tag is the only version source; the test job checked its form.
+          tag="$TAG"
+          version="${tag#v}"
+          case "$version" in
+            *-*) prerelease=true ;;
+            *) prerelease=false ;;
+          esac
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build release assets
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="$VERSION"
+          mkdir -p dist/release dist/work
+          # Baxter runs on macOS and Linux only; it execs Rex with syscall.Exec.
+          targets=(
+            linux/amd64
+            linux/arm64
+            darwin/amd64
+            darwin/arm64
+          )
+          for target in "${targets[@]}"; do
+            goos=${target%/*}
+            goarch=${target#*/}
+            name="bxtr_${version}_${goos}_${goarch}"
+            out="dist/work/${name}/bin/bxtr"
+            mkdir -p "$(dirname "$out")"
+            GOOS="$goos" GOARCH="$goarch" CGO_ENABLED=0 \
+              go build \
+                -trimpath \
+                -ldflags "-s -w -X main.version=${version}" \
+                -o "$out" \
+                .
+            cp README.md LICENSE "dist/work/${name}/"
+            tar -C dist/work -czf "dist/release/${name}.tar.gz" "$name"
+          done
+          smoke_dir=$(mktemp -d)
+          smoke_name="bxtr_${version}_linux_amd64"
+          tar -xzf "dist/release/${smoke_name}.tar.gz" -C "$smoke_dir"
+          packaged="$smoke_dir/${smoke_name}"
+          binary="$packaged/bin/bxtr"
+          test -x "$binary"
+          test -f "$packaged/README.md"
+          test -f "$packaged/LICENSE"
+          test "$("$binary" --version)" = "bxtr ${version}"
+          usage=$("$binary" --help)
+          grep -Fq 'bxtr init' <<< "$usage"
+          (cd dist/release && sha256sum -- *.tar.gz > checksums.txt)
+          # Attest each archive and the binary inside it, named by its path
+          # after extraction, so either one verifies. A plugin signer check
+          # in Baxter needs the binary itself to be attested.
+          {
+            cat dist/release/checksums.txt
+            (cd dist/work && sha256sum -- */bin/bxtr)
+          } > dist/work/attestation-subjects.txt
+          archive_digest=$(sha256sum -- "dist/release/${smoke_name}.tar.gz" | cut -d ' ' -f 1)
+          grep -Fxq "${archive_digest}  ${smoke_name}.tar.gz" \
+            dist/work/attestation-subjects.txt
+          binary_digest=$(sha256sum -- "$binary" | cut -d ' ' -f 1)
+          grep -Fxq "${binary_digest}  ${smoke_name}/bin/bxtr" \
+            dist/work/attestation-subjects.txt
+          test "$(wc -l < dist/work/attestation-subjects.txt)" -eq $((2 * ${#targets[@]}))
+
+      # Artifact attestations work only in public repositories on GitHub Free,
+      # Pro and Team plans; private repositories need GitHub Enterprise Cloud.
+      # The steps are skipped in a private repository so its release doesn't
+      # fail, and the release notes then leave out the provenance check.
+      # https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations
+      - name: Attest build provenance
+        id: attest
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-checksums: dist/work/attestation-subjects.txt
+
+      - name: Attach attestation bundle
+        if: github.event.repository.visibility == 'public'
+        shell: bash
+        env:
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -s "$BUNDLE_PATH"
+          cp "$BUNDLE_PATH" "dist/release/bxtr_${VERSION}.sigstore.json"
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          COMMIT: ${{ needs.test.outputs.commit }}
+          ATTESTED: ${{ steps.attest.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          tag="$TAG"
+          version="$VERSION"
+          archive="bxtr_${version}_darwin_arm64.tar.gz"
+          {
+            echo "# bxtr ${tag}"
+            echo
+            echo "Baxter installs Rex plugins from public GitHub repositories."
+            echo
+            echo "## Install"
+            echo
+            echo "Each archive holds \`bin/bxtr\`, \`README.md\` and \`LICENSE\`. Choose the"
+            echo "archive for your OS (\`darwin\` or \`linux\`) and CPU (\`arm64\` or \`amd64\`)."
+            echo "This example installs the macOS Apple silicon build at"
+            echo "\`~/.local/bin/bxtr\`:"
+            echo
+            echo '```bash'
+            # The commands are chained with && so a failed check stops the
+            # install. A private repository has no attestation to verify.
+            echo "gh release download ${tag} --repo ${GITHUB_REPOSITORY} --pattern '${archive}' --pattern checksums.txt &&"
+            echo "  shasum -a 256 --check --ignore-missing checksums.txt &&"
+            if [ "$ATTESTED" = true ]; then
+              echo "  gh attestation verify ${archive} --repo ${GITHUB_REPOSITORY} --signer-workflow ${GITHUB_REPOSITORY}/.github/workflows/release.yml --source-ref refs/tags/${tag} &&"
+            fi
+            echo "  tar -xzf ${archive} &&"
+            echo "  mkdir -p ~/.local/bin &&"
+            echo "  install -m 755 ${archive%.tar.gz}/bin/bxtr ~/.local/bin/bxtr"
+            echo '```'
+            echo
+            cat <<'NOTES'
+          If a browser downloaded the archive on macOS, clear the quarantine
+          flag: `xattr -d com.apple.quarantine ~/.local/bin/bxtr`.
+
+          Then put `~/.local/bin` on your `PATH` with
+          `export PATH="$HOME/.local/bin:$PATH"`, keep it there for future
+          sessions, and run `bxtr init` to print the line for your Rex
+          configuration.
+          NOTES
+            echo
+            echo "Version: ${version}"
+            echo "Commit: ${COMMIT}"
+          } > dist/release/RELEASE_NOTES.md
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bxtr-${{ steps.meta.outputs.tag }}
+          path: dist/release/*
+
+  publish:
+    name: Publish GitHub release
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.tag }}
+          PRERELEASE: ${{ needs.release.outputs.prerelease }}
+          EXPECTED_COMMIT: ${{ needs.release.outputs.commit }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/release
+          gh run download "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "bxtr-${TAG}" \
+            --dir dist/release
+
+          if ! object=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" \
+            --jq '[.object.type, .object.sha] | @tsv'); then
+            echo "Requested release tag is no longer available: refs/tags/$TAG" >&2
+            exit 1
+          fi
+          IFS=$'\t' read -r object_type remote_commit <<< "$object"
+          while [ "$object_type" = tag ]; do
+            if ! object=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/git/tags/${remote_commit}" \
+              --jq '[.object.type, .object.sha] | @tsv'); then
+              echo "Could not peel requested release tag refs/tags/$TAG" >&2
+              exit 1
+            fi
+            IFS=$'\t' read -r object_type remote_commit <<< "$object"
+          done
+          if [ "$object_type" != commit ]; then
+            echo "Requested release tag does not peel to a commit: refs/tags/$TAG" >&2
+            exit 1
+          fi
+          if [ "$remote_commit" != "$EXPECTED_COMMIT" ]; then
+            echo "Requested release tag moved from $EXPECTED_COMMIT to $remote_commit" >&2
+            exit 1
+          fi
+
+          # A published release keeps the assets and notes it was published
+          # with: this run's archives differ from them byte for byte. A draft
+          # is left by an interrupted publish and has to be checked by hand.
+          if is_draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$is_draft" = true ]; then
+              echo "A draft release for $TAG exists, left by an interrupted publish." >&2
+              echo "Check it, delete it with 'gh release delete $TAG --yes', then rerun this workflow." >&2
+            else
+              echo "Release $TAG is already published and stays unchanged; tag a new version instead." >&2
+            fi
+            exit 1
+          fi
+          # The generated notes list the merged pull requests after the
+          # install instructions.
+          gh release create "$TAG" dist/release/* \
+            --verify-tag \
+            --title "$TAG" \
+            --prerelease="$PRERELEASE" \
+            --notes-file dist/release/RELEASE_NOTES.md \
+            --generate-notes

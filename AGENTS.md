@@ -7,6 +7,7 @@ Baxter (`bxtr`) is a Go CLI for managing Rex plugins from public GitHub reposito
 - `internal/plugins/` reads Lua declarations, generates the Rex loader, and validates candidate configurations.
 - `internal/store/` resolves Git revisions, verifies cached checkouts, and manages the portable lockfile, activation, and recovery.
 - `internal/executable/` resolves plugin executables through mise, handles explicit tool installation, and verifies GitHub artifact attestations for declared signers.
+- `.github/workflows/release.yml` builds, attests, and publishes Baxter's own release archives. `.github/scripts/test-release-ref.sh` guards it.
 
 Go tests live beside the code they exercise. The end-to-end fixture is `tests/acceptance.sh`. See `README.md` for a working Leaf declaration.
 
@@ -16,7 +17,7 @@ Run `mise install` to provision the pinned tools. With mise active, use these re
 
 - `just build` produces `bin/bxtr`. Run `./bin/bxtr --help` to inspect the CLI.
 - `just fmt` applies gofmt and goimports. `just fmt-check` reports formatting differences.
-- `just check` checks formatting, runs golangci-lint and race-enabled tests, then builds the binary. Without shell activation, use `mise exec -- just check`.
+- `just check` checks formatting, runs golangci-lint, race-enabled tests, and the release workflow test, then builds the binary. Without shell activation, use `mise exec -- just check`.
 
 ## Style and Testing
 

@@ -9,6 +9,7 @@ nav = [
   { "Install Leaf" = "index.md" },
   { "How-to guides" = [
     { "Manage plugins" = "manage.md" },
+    { "Download a Baxter release" = "download.md" },
     { "Verify a release binary" = "attestations.md" },
     { "Restore plugins on another machine" = "restore.md" },
     { "Troubleshoot an installation" = "troubleshooting.md" },

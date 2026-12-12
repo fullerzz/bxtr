@@ -17,7 +17,11 @@ lint:
 test:
     mise exec -- gotestsum --format-icons=octicons --format=pkgname -- -race ./...
 
-check: fmt-check lint test build
+# Check the release workflow and run its tag checkout and install notes
+test-release-ref:
+    bash .github/scripts/test-release-ref.sh
+
+check: fmt-check lint test test-release-ref build
 
 acceptance: build
     tests/acceptance.sh ./bin/bxtr

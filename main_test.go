@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -88,5 +89,33 @@ func TestScriptProcessOwnership(t *testing.T) {
 	}
 	if err := a.store.Clean(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVersionPrintsInjectedVersion(t *testing.T) {
+	old := version
+	version = "1.2.3"
+	t.Cleanup(func() { version = old })
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	err = dispatch(context.Background(), []string{"--version"})
+	os.Stdout = stdout
+	_ = w.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(b); got != "bxtr 1.2.3\n" {
+		t.Fatalf("bxtr --version printed %q", got)
+	}
+	if err := dispatch(context.Background(), []string{"--version", "extra"}); err == nil {
+		t.Fatal("bxtr --version accepted an extra argument")
 	}
 }

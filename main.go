@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"sort"
 	"strings"
@@ -22,6 +23,21 @@ import (
 // the candidate at this exact line before the stable active link changes.
 const loaderLine = `dofile((os.getenv("XDG_DATA_HOME") or (os.getenv("HOME") .. "/.local/share")) .. "/bxtr/active/loader.lua")`
 
+// version is set by release builds with -ldflags "-X main.version=X.Y.Z".
+var version string
+
+// buildVersion reports the release version, else the module version that Go
+// stamps from the Git checkout, else "dev".
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "dev"
+}
+
 const usage = `bxtr — Baxter for Rex
 
   bxtr init
@@ -31,6 +47,7 @@ const usage = `bxtr — Baxter for Rex
   bxtr tools install [OWNER/REPO]
   bxtr run OWNER/REPO SCRIPT [-- REX_ARGS...]
   bxtr clean
+  bxtr --version
 
 Edit $XDG_CONFIG_HOME/bxtr/plugins.lua, then run bxtr sync.
 bxtr init prints the line to insert in your Rex configuration.`
@@ -352,6 +369,10 @@ func (a app) run(lease *os.File, args []string) error {
 func dispatch(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" || args[0] == "-h" {
 		fmt.Println(usage)
+		return nil
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Println("bxtr", buildVersion())
 		return nil
 	}
 	a, err := settings()
