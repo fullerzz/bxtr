@@ -1,0 +1,69 @@
+# Commands
+
+`bxtr --help`, `bxtr -h`, `bxtr help`, and `bxtr` print the command list.
+Brackets mark optional arguments. `OWNER/REPO` identifies a public GitHub repository.
+
+## bxtr init
+
+```text
+bxtr init
+```
+
+Prints the loader line to standard output and the [Rex configuration path](files.md) to standard error. Leaves the file unchanged.
+
+## bxtr entry
+
+```text
+bxtr entry OWNER/REPO
+```
+
+Prints a Lua table with the given `source`, the tag `REPLACE_WITH_TAG`, and the module path `init.lua`. Leaves `plugins.lua` unchanged.
+
+## bxtr sync
+
+```text
+bxtr sync [--reload]
+```
+
+Reuses matching locked commits and resolves new or changed declarations. Checks the cached files, resolves declared tools, and validates the Rex configuration.
+A successful sync activates the [new generation](activation.md) on disk.
+
+`--reload` also requests a Rex reload and checks the generation and configuration path on the server.
+A reload error leaves the new generation active on disk.
+
+## bxtr update
+
+```text
+bxtr update [OWNER/REPO] [--reload]
+```
+
+Resolves branches and tags again. A fixed commit stays at the specified hash.
+`OWNER/REPO` limits the refresh to one repository. Baxter still validates the entire configuration.
+
+Both `update` and `sync` print new pins and changes to existing pins.
+The `--reload` flag has the same effect as in [`bxtr sync`](#bxtr-sync).
+
+## bxtr tools install
+
+```text
+bxtr tools install [OWNER/REPO]
+```
+
+Installs declared executables through mise and checks any [signer requirements](plugins.md#signers).
+Without `OWNER/REPO`, the command processes all entries.
+
+## bxtr run
+
+```text
+bxtr run OWNER/REPO SCRIPT [-- REX_ARGS...]
+```
+
+Looks up `SCRIPT` in the active script index. Runs `rex do` with the script path, the arguments after `--`, and the current Rex targeting environment.
+
+## bxtr clean
+
+```text
+bxtr clean
+```
+
+Removes unused checkouts and generations. Keeps the active generation and the last generation Baxter confirmed with Rex.
