@@ -27,6 +27,7 @@ return {
 | Goal | Guide |
 | --- | --- |
 | Add, update, or remove a plugin | [Manage plugins](docs/manage.md) |
+| Install a signed Baxter build | [Download a Baxter release](docs/download.md) |
 | Require a signed release | [Verify a release binary](docs/attestations.md) |
 | Set up a second machine | [Restore plugins](docs/restore.md) |
 | Fix an installation error | [Troubleshoot an installation](docs/troubleshooting.md) |
@@ -39,11 +40,23 @@ Run `mise install` to install the pinned development tools.
 
 | Command | Result |
 | --- | --- |
-| `mise exec -- just check` | Checks formatting, runs the linter and race tests, and builds `bin/bxtr`. |
+| `mise exec -- just check` | Checks formatting, runs the linter, race tests, and release workflow test, and builds `bin/bxtr`. |
 | `just fmt` | Formats the Go source files. |
 | `just acceptance` | Tests Leaf on a disposable server. Requires Rex on `PATH`. |
 | `mise exec -- prek install` | Enables the Git hooks. |
 | `mise exec -- prek run --all-files` | Runs the hooks on all files. |
+
+### Releases
+
+Push a `vMAJOR.MINOR.PATCH` tag on a `main` commit, optionally with a `-PRERELEASE` suffix, to start the Release workflow.
+To rerun it for a tag that has no release yet, start it on the tag: `gh workflow run release.yml --ref vX.Y.Z`.
+The workflow refuses a tag that isn't on `main`, and it never changes a release that already exists.
+It tests the tag and builds `bxtr_VERSION_OS_ARCH.tar.gz` for Linux and macOS on amd64 and arm64, with `checksums.txt`.
+In a public repository, it attests each archive and the `bin/bxtr` inside it and attaches the signed bundle, `bxtr_VERSION.sigstore.json`.
+A release cut while the repository was private stays unsigned. Tag a new version to get a signed one.
+It then publishes the GitHub release.
+See [Download a Baxter release](docs/download.md) to verify the assets.
+`just test-release-ref` checks the workflow and runs the install commands that its release notes print.
 
 ### Documentation site
 

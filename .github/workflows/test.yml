@@ -30,6 +30,9 @@ jobs:
       - name: Run tests
         run: just test
 
+      - name: Test release workflow
+        run: just test-release-ref
+
       - name: Build
         run: just build
 
