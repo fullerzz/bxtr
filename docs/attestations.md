@@ -20,11 +20,19 @@ return {
 		tools = { ["rex-sesh"] = "github:fullerzz/rex-plugin-sesh@0.2.0" },
 		signers = { ["rex-sesh"] = "fullerzz/rex-plugin-sesh/.github/workflows/release.yml" },
 		setup = function(plugin, ctx)
-			plugin.setup({ bin = ctx.tools["rex-sesh"] })
+			plugin.setup({
+				bin = ctx.tools["rex-sesh"],
+				-- rex_bin = "/absolute/path/to/rex",
+			})
 		end,
 	},
 }
 ```
+
+**Sesh: Last Session** runs with the Rex server's `PATH`, which can differ from your terminal's.
+If the action reports `exec: "rex": executable file not found in $PATH`, run `command -v rex` in a Rex terminal.
+Uncomment `rex_bin` and replace the example path with the absolute path it prints.
+Keep `bin` pointed at `rex-sesh`. If you already activated Sesh, run `bxtr sync --reload` to apply the change.
 
 ## Check the executable before activation
 
