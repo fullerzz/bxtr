@@ -19,7 +19,7 @@ export PATH="$HOME/.local/bin:$PATH"
 bxtr --help
 ```
 
-The command list starts with `bxtr init` and `bxtr entry OWNER/REPO`.
+The command list starts with `init` and `entry`. You can also [enable Tab completion](commands.md#bxtr-completion).
 Keep `~/.local/bin` on your `PATH` for future sessions.
 
 ## 2. Declare Leaf
