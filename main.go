@@ -357,7 +357,7 @@ func (a app) run(lease *os.File, args []string) error {
 }
 
 func dispatch(ctx context.Context, args []string) error {
-	return rootCommand().Run(ctx, append([]string{"bxtr"}, args...))
+	return runCommand(ctx, rootCommand(), args)
 }
 
 func main() {

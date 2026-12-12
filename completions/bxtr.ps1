@@ -6,11 +6,12 @@ Register-ArgumentCompleter -Native -CommandName bxtr -ScriptBlock {
   foreach ($element in $commandAst.CommandElements | Select-Object -Skip 1) {
     if ($element.Extent.EndOffset -gt ($cursorPosition - $wordToComplete.Length)) { break }
     if ($element.Extent.Text -eq '--') { return }
-    $words += $element.Extent.Text
+    if ($element -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { return }
+    $words += $element.Value
   }
   if ($wordToComplete.StartsWith('-')) { $words += $wordToComplete }
 
-  bxtr @words --generate-shell-completion | ForEach-Object {
+  bxtr __complete @words | ForEach-Object {
     $name, $description = $_ -split ':', 2
     if ($name.StartsWith($wordToComplete, [StringComparison]::OrdinalIgnoreCase)) {
       if (!$description) { $description = $name }

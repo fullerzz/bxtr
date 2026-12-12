@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,7 +15,7 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 	var out, stderr bytes.Buffer
 	cmd := rootCommand()
 	cmd.Writer, cmd.ErrWriter = &out, &stderr
-	err := cmd.Run(t.Context(), append([]string{"bxtr"}, args...))
+	err := runCommand(t.Context(), cmd, args)
 	if stderr.Len() != 0 {
 		t.Fatalf("%q wrote to stderr: %s", args, stderr.String())
 	}
@@ -23,7 +24,7 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 
 func complete(t *testing.T, args ...string) []string {
 	t.Helper()
-	out, err := runCLI(t, append(args, "--generate-shell-completion")...)
+	out, err := runCLI(t, append([]string{"__complete"}, args...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +40,7 @@ func TestShellCompletion(t *testing.T) {
 	t.Setenv("HOME", "")
 	for _, shell := range []string{"bash", "zsh", "fish", "pwsh"} {
 		script, err := runCLI(t, "completion", shell)
-		if err != nil || !strings.Contains(script, "bxtr") || !strings.Contains(script, "--generate-shell-completion") {
+		if err != nil || !strings.Contains(script, "bxtr") || !strings.Contains(script, "__complete") {
 			t.Fatalf("missing %s completion script: %v", shell, err)
 		}
 	}
@@ -109,7 +110,7 @@ func TestCompletionWithoutInstallation(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_DATA_HOME", dir)
-	for _, args := range [][]string{{"clean"}, {"update"}, {"tools", "install"}, {"run", "owner/repo", "echo"}} {
+	for _, args := range [][]string{{"clean"}, {"update"}, {"tools", "install"}, {"run", "owner/repo", "echo"}, {"run", "owner/repo", "echo", "--", "--generate-shell-completion"}} {
 		if got := complete(t, args...); len(got) != 0 {
 			t.Errorf("%q returned %q", args, got)
 		}
@@ -134,5 +135,56 @@ func TestInvalidCommandArguments(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "bxtr")); !os.IsNotExist(err) {
 		t.Fatalf("invalid command touched installation: %v", err)
+	}
+}
+
+func TestShellWrappers(t *testing.T) {
+	dir := t.TempDir()
+	// Only return a match for the exact request, including the protocol
+	// prefix and the literal repository without shell quotes.
+	stub := `#!/bin/sh
+if [ "$#" = 3 ] && [ "$1" = __complete ] && [ "$2" = run ] && [ "$3" = owner/repo ]; then
+  echo say
+fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "bxtr"), []byte(stub), 0700); err != nil { // #nosec G306 -- private executable fixture.
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", dir)
+	for _, tc := range []struct {
+		shell string
+		args  []string
+	}{
+		{"bash", []string{"--noprofile", "--norc", "-c", `
+source completions/bxtr.bash
+COMP_WORDS=(bxtr run '"owner/repo"' sa -- arg)
+COMP_CWORD=3
+_bxtr
+echo "${COMPREPLY[@]}"`}},
+		{"zsh", []string{"-f", "-c", `
+compdef() { :; }
+_describe() { print -rl -- "${(@P)2}"; }
+source completions/bxtr.zsh
+words=(bxtr run owner/repo sa -- arg)
+CURRENT=4 PREFIX=sa
+_bxtr`}},
+		{"fish", []string{"--no-config", "-c", `
+source completions/bxtr.fish
+complete -C 'bxtr run owner/repo sa'`}},
+		{"pwsh", []string{"-NoProfile", "-NonInteractive", "-Command", `
+. ./completions/bxtr.ps1
+$line = 'bxtr run "owner/repo" sa'
+(TabExpansion2 $line $line.Length).CompletionMatches.CompletionText`}},
+	} {
+		t.Run(tc.shell, func(t *testing.T) {
+			if _, err := exec.LookPath(tc.shell); err != nil {
+				t.Skip(err)
+			}
+			out, err := exec.CommandContext(t.Context(), tc.shell, tc.args...).CombinedOutput() // #nosec G204 -- fixed shell fixtures.
+			if err != nil || strings.TrimSpace(string(out)) != "say" {
+				t.Fatalf("completion returned %q, %v", out, err)
+			}
+		})
 	}
 }

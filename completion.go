@@ -24,6 +24,12 @@ var bashCompletion string
 //go:embed completions/bxtr.ps1
 var powershellCompletion string
 
+//go:embed completions/bxtr.zsh
+var zshCompletion string
+
+//go:embed completions/bxtr.fish
+var fishCompletion string
+
 func configureCompletion(cmd *cli.Command) {
 	cmd.Hidden = false
 	cmd.Usage = "Print a shell completion script"
@@ -35,21 +41,16 @@ Fish         bxtr completion fish | source
 PowerShell   Invoke-Expression (bxtr completion pwsh | Out-String)`
 	cmd.HideHelpCommand = true
 	for _, shell := range cmd.Commands {
-		render := shell.Action
-		shell.Action = func(ctx context.Context, c *cli.Command) error {
+		shell.Action = func(_ context.Context, c *cli.Command) error {
 			if c.Args().Present() {
 				return fmt.Errorf("usage: %s", c.FullName())
 			}
-			switch c.Name {
-			case "bash":
-				_, err := io.WriteString(c.Writer, bashCompletion)
-				return err
-			case "pwsh":
-				_, err := io.WriteString(c.Writer, powershellCompletion)
-				return err
-			default:
-				return render(ctx, c)
+			scripts := map[string]string{
+				"bash": bashCompletion, "pwsh": powershellCompletion,
+				"zsh": zshCompletion, "fish": fishCompletion,
 			}
+			_, err := io.WriteString(c.Writer, scripts[c.Name])
+			return err
 		}
 	}
 }

@@ -17,7 +17,7 @@ import (
 // The helper process goes through the ordinary dispatch path, including exec.
 func TestScriptProcessOwnership(t *testing.T) {
 	if os.Getenv("BXTR_SCRIPT_HELPER") == "1" {
-		if err := dispatch(context.Background(), []string{"run", "owner/repo", "wait", "--", "--help", "two words", "", "--reload"}); err != nil {
+		if err := dispatch(context.Background(), []string{"run", "owner/repo", "wait", "--", "--help", "two words", "", "--reload", "--generate-shell-completion"}); err != nil {
 			t.Fatal(err)
 		}
 		return
@@ -79,7 +79,7 @@ exec sleep 20
 		time.Sleep(10 * time.Millisecond)
 	}
 	args, err := os.ReadFile(ready + ".args") // #nosec G304 -- recorded by the Rex fixture in the private test directory.
-	if err != nil || string(args) != "do\nwait.lua\n--help\ntwo words\n\n--reload\n" {
+	if err != nil || string(args) != "do\nwait.lua\n--help\ntwo words\n\n--reload\n--generate-shell-completion\n" {
 		t.Fatalf("Rex arguments %q: %v", args, err)
 	}
 	a, err := settings()

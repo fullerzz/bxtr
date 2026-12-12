@@ -17,7 +17,6 @@ func rootCommand() *cli.Command {
 		Usage: "Baxter for Rex",
 		Description: "Edit $XDG_CONFIG_HOME/bxtr/plugins.lua, then run bxtr sync.\n" +
 			"bxtr init prints the line to insert in your Rex configuration.",
-		EnableShellCompletion:           true,
 		ConfigureShellCompletionCommand: configureCompletion,
 		// main owns error reporting and propagates child exit codes.
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
@@ -134,4 +133,14 @@ func withApp(minArgs, maxArgs int, action func(context.Context, *cli.Command, ap
 		}
 		return action(ctx, cmd, a)
 	}
+}
+
+// Only shell requests opt into urfave's trailing marker protocol. In a
+// normal invocation the same string may be a literal argument for Rex.
+func runCommand(ctx context.Context, cmd *cli.Command, args []string) error {
+	if len(args) > 0 && args[0] == "__complete" {
+		cmd.EnableShellCompletion = true
+		args = append(args[1:], "--generate-shell-completion")
+	}
+	return cmd.Run(ctx, append([]string{"bxtr"}, args...))
 }
