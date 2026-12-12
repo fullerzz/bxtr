@@ -6,8 +6,12 @@ Register-ArgumentCompleter -Native -CommandName bxtr -ScriptBlock {
   foreach ($element in $commandAst.CommandElements | Select-Object -Skip 1) {
     if ($element.Extent.EndOffset -gt ($cursorPosition - $wordToComplete.Length)) { break }
     if ($element.Extent.Text -eq '--') { return }
-    if ($element -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { return }
-    $words += $element.Value
+    if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+      $words += $element.Value
+    } else {
+      # Preserve argument positions without evaluating variables or expressions.
+      $words += $element.Extent.Text
+    }
   }
   if ($wordToComplete.StartsWith('-')) { $words += $wordToComplete }
 

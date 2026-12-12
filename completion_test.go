@@ -145,6 +145,8 @@ func TestShellWrappers(t *testing.T) {
 	stub := `#!/bin/sh
 if [ "$#" = 3 ] && [ "$1" = __complete ] && [ "$2" = run ] && [ "$3" = owner/repo ]; then
   echo say
+elif [ "$#" = 4 ] && [ "$1" = __complete ] && [ "$2" = update ] && [ "$3" = '$repo' ] && [ "$4" = --re ]; then
+  echo --reload
 fi
 `
 	if err := os.WriteFile(filepath.Join(dir, "bxtr"), []byte(stub), 0700); err != nil { // #nosec G306 -- private executable fixture.
@@ -174,6 +176,11 @@ source completions/bxtr.fish
 complete -C 'bxtr run owner/repo sa'`}},
 		{"pwsh", []string{"-NoProfile", "-NonInteractive", "-Command", `
 . ./completions/bxtr.ps1
+$repo = 'owner/repo'
+$line = 'bxtr update $repo --re'
+if ((TabExpansion2 $line $line.Length).CompletionMatches.CompletionText -ne '--reload') {
+  throw 'Expected --reload after a repository variable'
+}
 $line = 'bxtr run "owner/repo" sa'
 (TabExpansion2 $line $line.Length).CompletionMatches.CompletionText`}},
 	} {
