@@ -38,20 +38,6 @@ func buildVersion() string {
 	return "dev"
 }
 
-const usage = `bxtr — Baxter for Rex
-
-  bxtr init
-  bxtr entry OWNER/REPO
-  bxtr sync [--reload]
-  bxtr update [OWNER/REPO] [--reload]
-  bxtr tools install [OWNER/REPO]
-  bxtr run OWNER/REPO SCRIPT [-- REX_ARGS...]
-  bxtr clean
-  bxtr --version
-
-Edit $XDG_CONFIG_HOME/bxtr/plugins.lua, then run bxtr sync.
-bxtr init prints the line to insert in your Rex configuration.`
-
 type app struct {
 	list, config string
 	store        store.Store
@@ -331,17 +317,21 @@ func confirmReload(ctx context.Context, gen, config string) error {
 	return fmt.Errorf("server did not report Baxter generation %s from %s; check the server's --config and data directory", filepath.Base(gen), config)
 }
 
-func (a app) run(lease *os.File, args []string) error {
-
-	if len(args) < 2 {
-		return errors.New("usage: bxtr run OWNER/REPO SCRIPT [-- REX_ARGS...]")
-	}
+func (a app) activeScripts() (index, error) {
 	b, err := os.ReadFile(filepath.Join(a.store.ActivePath(), "scripts.json"))
 	if err != nil {
-		return fmt.Errorf("read active scripts (run bxtr sync first): %w", err)
+		return nil, fmt.Errorf("read active scripts (run bxtr sync first): %w", err)
 	}
 	var scripts index
 	if err = json.Unmarshal(b, &scripts); err != nil {
+		return nil, err
+	}
+	return scripts, nil
+}
+
+func (a app) run(lease *os.File, args []string) error {
+	scripts, err := a.activeScripts()
+	if err != nil {
 		return err
 	}
 	path := scripts[strings.ToLower(args[0])][args[1]]
@@ -367,65 +357,7 @@ func (a app) run(lease *os.File, args []string) error {
 }
 
 func dispatch(ctx context.Context, args []string) error {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "help" || args[0] == "-h" {
-		fmt.Println(usage)
-		return nil
-	}
-	if len(args) == 1 && args[0] == "--version" {
-		fmt.Println("bxtr", buildVersion())
-		return nil
-	}
-	a, err := settings()
-	if err != nil {
-		return err
-	}
-	switch args[0] {
-	case "init":
-		if len(args) == 1 {
-			fmt.Println(loaderLine)
-			fmt.Fprintln(os.Stderr, "Place this line in", a.config)
-			return nil
-		}
-	case "entry":
-		if len(args) == 2 {
-			entry := fmt.Sprintf("  { source = %q, tag = %q, module = %q },", args[1], "REPLACE_WITH_TAG", "init.lua")
-			if !plugins.ValidSource(args[1]) {
-				return fmt.Errorf("invalid GitHub repository %q", args[1])
-			}
-			fmt.Println(entry)
-			return nil
-		}
-	case "sync", "update":
-		var selected string
-		var reload bool
-		for _, v := range args[1:] {
-			if v == "--reload" && !reload {
-				reload = true
-				continue
-			}
-			if args[0] == "update" && selected == "" && !strings.HasPrefix(v, "-") {
-				selected = v
-				continue
-			}
-			return fmt.Errorf("unexpected argument %q", v)
-		}
-		return a.sync(ctx, args[0] == "update", selected, reload)
-	case "clean":
-		if len(args) == 1 {
-			return a.store.WithLock(a.store.Clean)
-		}
-	case "run":
-		return a.store.WithScriptLease(func(lease *os.File) error { return a.run(lease, args[1:]) })
-	case "tools":
-		if len(args) >= 2 && args[1] == "install" && len(args) <= 3 {
-			name := ""
-			if len(args) == 3 {
-				name = args[2]
-			}
-			return a.install(ctx, name)
-		}
-	}
-	return fmt.Errorf("invalid command; see bxtr --help")
+	return runCommand(ctx, rootCommand(), args)
 }
 
 func main() {

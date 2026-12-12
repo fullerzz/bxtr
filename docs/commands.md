@@ -69,3 +69,27 @@ bxtr clean
 ```
 
 Removes unused checkouts and generations. Keeps the active generation and the last generation Baxter confirmed with Rex.
+
+## bxtr completion
+
+```text
+bxtr completion bash|zsh|fish|pwsh
+```
+
+Prints a completion script for your shell. Run the matching command to try it in the current session.
+To enable completion in new terminals, add the same command to the indicated startup file. Keep `bxtr` on your `PATH`.
+
+- **Bash** (`~/.bashrc`) — `eval "$(bxtr completion bash)"`
+- **Zsh** (`~/.zshrc`, after `compinit`) — `source <(bxtr completion zsh)`
+- **Fish** (`~/.config/fish/config.fish`) — `bxtr completion fish | source`
+- **PowerShell** (`$PROFILE`) — `Invoke-Expression (bxtr completion pwsh | Out-String)`
+
+If Zsh reports that `compdef` is missing, run `autoload -Uz compinit && compinit` before sourcing the script.
+
+Try typing `bxtr sync --re` and pressing Tab to complete `--reload`.
+
+- `bxtr update` suggests repositories declared in `plugins.lua`. `bxtr tools install` suggests those with tools.
+- `bxtr run` suggests repositories with active scripts, then script names for the selected repository.
+  Type names that require quoting or contain a colon manually. Baxter stops suggesting arguments after the script name.
+
+Completion reads local files only. If the declarations are missing, invalid, or slow to evaluate, you can still complete commands and flags.

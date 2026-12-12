@@ -17,7 +17,7 @@ import (
 // The helper process goes through the ordinary dispatch path, including exec.
 func TestScriptProcessOwnership(t *testing.T) {
 	if os.Getenv("BXTR_SCRIPT_HELPER") == "1" {
-		if err := dispatch(context.Background(), []string{"run", "owner/repo", "wait"}); err != nil {
+		if err := dispatch(context.Background(), []string{"run", "owner/repo", "wait", "--", "--help", "two words", "", "--reload", "--generate-shell-completion"}); err != nil {
 			t.Fatal(err)
 		}
 		return
@@ -40,7 +40,12 @@ func TestScriptProcessOwnership(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(active, "scripts.json"), []byte(`{"owner/repo":{"wait":"wait.lua"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte("#!/bin/sh\necho $$ > \"$BXTR_READY\"\nexec sleep 20\n"), 0700); err != nil { // #nosec G306 -- private executable test fixture.
+	rex := `#!/bin/sh
+printf '%s\n' "$@" > "$BXTR_READY.args"
+echo $$ > "$BXTR_READY"
+exec sleep 20
+`
+	if err := os.WriteFile(filepath.Join(dir, "rex"), []byte(rex), 0700); err != nil { // #nosec G306 -- private executable test fixture.
 		t.Fatal(err)
 	}
 	self, err := os.Executable()
@@ -72,6 +77,10 @@ func TestScriptProcessOwnership(t *testing.T) {
 			t.Fatal("Rex never started")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	args, err := os.ReadFile(ready + ".args") // #nosec G304 -- recorded by the Rex fixture in the private test directory.
+	if err != nil || string(args) != "do\nwait.lua\n--help\ntwo words\n\n--reload\n--generate-shell-completion\n" {
+		t.Fatalf("Rex arguments %q: %v", args, err)
 	}
 	a, err := settings()
 	if err != nil {
