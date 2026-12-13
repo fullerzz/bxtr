@@ -24,6 +24,9 @@ return {
 
 ## Documentation
 
+Baxter v0.2.0 adds shell completion, `add`, `remove`, `doctor`, and `self-update`. The `update` command gains `--check` and `--latest`.
+If you use v0.1.0, [upgrade Baxter manually](docs/download.md#update-an-installed-release).
+
 | Goal | Guide |
 | --- | --- |
 | Add, update, or remove a plugin | [Manage plugins](docs/manage.md) |

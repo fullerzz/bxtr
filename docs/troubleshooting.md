@@ -1,7 +1,7 @@
 # Troubleshoot an installation
 
 Start with [`bxtr doctor`](commands.md#bxtr-doctor). It checks the configuration, the installed files, and the running server.
-Each `fail` and `warn` line names the command that fixes it. The sections below cover the errors that other commands print.
+Follow the advice below each `fail` or `warn` line. If your build lacks `doctor`, use the sections below.
 
 ## Leaf already has a registration
 
@@ -27,7 +27,8 @@ Each `fail` and `warn` line names the command that fixes it. The sections below 
 ## Reload
 
 If the error starts with `files activated on disk`, [disk activation succeeded](activation.md).
-Check the server before you change the plugin list.
+If you ran `bxtr add`, `bxtr remove`, or `bxtr update --latest`, Baxter has already saved any edits to `plugins.lua`.
+Check the server before you change the list again.
 
 1. Check which server your Rex CLI targets.
 2. Compare the server's `--config` path with the path from `bxtr init`.

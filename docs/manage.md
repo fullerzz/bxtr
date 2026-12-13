@@ -3,12 +3,15 @@
 ## Add a plugin
 
 Review the repository before you add it. Plugin code runs with Rex's permissions.
+If this is your first plugin, [connect Rex to Baxter](index.md#4-connect-rex-to-baxter) first.
+If Rex is stopped, omit `--reload`.
 
 ```sh
 bxtr add OWNER/REPO --reload
 ```
 
-Baxter declares the newest release tag and the repository's `init.lua` or `lua/*/init.lua`, then installs the plugin.
+Baxter selects the highest stable release tag. If none exists, Baxter tracks the default branch.
+For automatic module detection, the repository must have exactly one match for `init.lua` or `lua/*/init.lua`.
 Use the [flags of `bxtr add`](commands.md#bxtr-add) to select another revision, module, script, or tool.
 
 If the module needs options, add a [`setup` function](plugins.md#modules-and-scripts) to the new entry in `plugins.lua` and run `bxtr sync --reload`.
@@ -27,20 +30,22 @@ Use these steps to choose the load order, or when Baxter [cannot edit your list]
 
 ## Run a one-shot script
 
-For a repository that contains `scripts/layout.lua`, the following field exposes the script as `layout`.
+For a new repository, register the script and run it by name.
+
+```sh
+bxtr add OWNER/REPO --script layout=scripts/layout.lua
+bxtr run OWNER/REPO layout -- branch=main
+```
+
+To load a module from the same repository, include `--module PATH` in the `add` command.
+For a repository already in `plugins.lua`, add the script to its entry instead.
 
 ```lua
 scripts = { layout = "scripts/layout.lua" },
 ```
 
-1. Add the `scripts` field to the repository's entry. Adjust the path to match the file in your repository.
-2. For a script-only entry, omit `module` and `setup`.
-3. Run `bxtr sync`.
-4. Run the command below with your repository name and script arguments.
-
-```sh
-bxtr run OWNER/REPO layout -- branch=main
-```
+If the entry already has a `scripts` table, add `layout` to that table.
+Run `bxtr sync`, then use the `bxtr run` command above.
 
 ## Update a plugin
 
@@ -49,12 +54,13 @@ Review the upstream changes before you update. Baxter validates the configuratio
 | Goal | Action |
 | --- | --- |
 | See what changed upstream | Run `bxtr update --check`. |
-| Move to the newest release | Run `bxtr update --latest OWNER/REPO`. Baxter rewrites `tag` and the plugin's own `github:` tool version. |
+| Advance a release tag | Run `bxtr update --latest OWNER/REPO`. Baxter also updates the repository's own `github:` tools if their versions match the old tag. |
 | Move to another release or commit | Edit `tag` or `commit` in `plugins.lua`. If the executable changes, update `tools` and run `bxtr tools install OWNER/REPO`. Run `bxtr sync`. |
 | Refresh a branch or a moved tag | Run `bxtr update OWNER/REPO`. |
 | Refresh all moving references | Run `bxtr update`. |
 
-The update takes effect on disk immediately. To apply the changes to a running server, run `bxtr sync --reload`.
+To reload a running server in the same step, append `--reload` to the update command. Omit `--reload` with `--check`.
+If you already installed the update on disk, run `bxtr sync --reload`.
 Commit `plugins.lua` and `plugins.lock.json` together.
 
 ## Remove a plugin
@@ -63,7 +69,8 @@ Commit `plugins.lua` and `plugins.lock.json` together.
 bxtr remove OWNER/REPO --reload
 ```
 
-Baxter deletes the entry from `plugins.lua`, removes the registrations from Rex, and removes the unused checkouts.
+Baxter deletes the entry from `plugins.lua` and reloads Rex without the plugin. Tools installed by mise stay installed.
+If a running script prevents cleanup, run [`bxtr clean`](commands.md#bxtr-clean) after the script exits.
 
 To remove an entry by hand, delete it from `plugins.lua`. If you remove the last entry, leave `return {}`.
 Then run `bxtr sync --reload` and `bxtr clean`.

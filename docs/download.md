@@ -68,19 +68,26 @@ Then continue with [Install Leaf with Baxter](index.md#2-declare-leaf).
 
 ## Update an installed release
 
+Run `bxtr --version` to check your installed version.
+If you use v0.1.0, [install a published release](#download-a-baxter-release) of v0.2.0 or later, or [build from source](index.md#1-build-baxter).
+The `self-update` command requires v0.2.0 or later.
+
+For a private repository, set `GH_TOKEN` or `GITHUB_TOKEN` first.
+Run `bxtr self-update --check` to check for a newer release without installing it.
+To install the update, run the following command.
+
 ```sh
 bxtr self-update
 ```
 
 [`bxtr self-update`](commands.md#bxtr-self-update) downloads the latest release for your OS and CPU and replaces the running executable.
-It makes the same checks as the commands above: the archive against `checksums.txt`, and the executable against the Release workflow's provenance at the release tag.
-Run `bxtr self-update --check` to see whether a newer release exists.
+It checks the archive against `checksums.txt` and verifies the executable's provenance against the Release workflow at the release tag.
 
-For a checksum-only release, which attaches no bundle, Baxter prints a warning and installs on the checksum. For a private repository, set `GH_TOKEN` or `GITHUB_TOKEN` first.
+If the release lacks both a bundle and an attestation for the executable, Baxter warns you and accepts the checksum alone.
 
 ## Verify with the attestation bundle
 
-Each release also attaches `bxtr_<version>.sigstore.json`, the signed attestation bundle.
+Each signed release includes `bxtr_<version>.sigstore.json`, the attestation bundle.
 Pass it with `--bundle` to verify a signed release without fetching attestations from GitHub.
 
 ```sh

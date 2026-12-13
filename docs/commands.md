@@ -1,7 +1,9 @@
 # Commands
 
+This reference covers Baxter v0.2.0. If you use v0.1.0, see the [v0.1.0 command reference](https://github.com/fullerzz/bxtr/blob/v0.1.0/docs/commands.md).
+
 `bxtr --help`, `bxtr -h`, `bxtr help`, and `bxtr` print the command list.
-`bxtr --version` prints the version, such as `bxtr 0.1.0` for a [release build](download.md).
+`bxtr --version` prints the version, such as `bxtr 0.2.0` for a [release build](download.md).
 A build from source prints the version Go derives from the Git checkout, or `dev`.
 Brackets mark optional arguments. `OWNER/REPO` identifies a public GitHub repository.
 
@@ -42,9 +44,9 @@ A release tag has the form `MAJOR.MINOR.PATCH`, with or without a `v` prefix. Ba
 If the repository has several modules, or none in those places, pass `--module` or `--script`.
 
 Baxter validates the Rex configuration with the new entry before it writes `plugins.lua`.
-A failed command leaves the file, the lockfile, and the active generation unchanged.
-If you save `plugins.lua` while the command runs, Baxter keeps your version and stops. Run the command again.
-The `--reload` flag has the same effect as in [`bxtr sync`](#bxtr-sync).
+If validation fails, Baxter leaves the plugin list, lockfile, and active generation unchanged. Tools that mise already installed stay installed.
+If Baxter detects an edit to `plugins.lua` before writing, it keeps your version and stops.
+With `--reload`, Baxter activates the files on disk before it asks Rex to reload. A [reload error](troubleshooting.md#reload) leaves the new entry in place.
 
 Flags cannot carry Lua code. To pass options to the module, add a [`setup` function](plugins.md#modules-and-scripts) to the entry and run `bxtr sync`.
 
@@ -82,18 +84,19 @@ A reload error leaves the new generation active on disk.
 ## bxtr update
 
 ```text
-bxtr update [OWNER/REPO] [--check | --latest] [--reload]
+bxtr update [OWNER/REPO] [--latest] [--reload]
+bxtr update [OWNER/REPO] --check
 ```
 
 Resolves branches and tags again. A fixed commit stays at the specified hash.
-`OWNER/REPO` limits the refresh to one repository. Baxter still validates the entire configuration.
+`OWNER/REPO` limits the refresh to one repository. Unless you pass `--check`, Baxter validates the entire configuration.
 
-A `tag` declaration stays at its tag. If the repository has a newer release tag, Baxter prints it.
-A tag that is a prerelease also gets newer prereleases.
+By default, Baxter keeps the declared tag and reports the highest newer release version.
+Only prerelease tags qualify for newer prereleases. Tags such as `v1` can move to another commit but never advance to another tag.
 
 | Flag | Effect |
 | --- | --- |
-| `--check` | Prints the commits that moved and the newer release tags. Changes no file. |
+| `--check` | Reports available updates without installing them. Baxter rejects `--check` with `--latest` or `--reload`. |
 | `--latest` | Also rewrites each selected `tag` to the newest release tag. |
 
 With `--latest`, a `github:OWNER/REPO@VERSION` tool of the same repository at the old version moves to the new version, and Baxter installs it through mise.
@@ -133,18 +136,18 @@ Removes unused checkouts and generations. Keeps the active generation and the la
 bxtr doctor
 ```
 
-Checks the installation and prints one line for each check: `ok`, `warn`, or `fail`, with the command that fixes a finding.
-The command exits with status 1 if a check fails. It repairs nothing.
+Reports each result as `ok`, `warn`, or `fail` and suggests how to address each warning or failure.
+The command exits with status 1 if any check fails. Warnings alone return status 0. Baxter makes no repairs.
 
 | Check | Fails or warns when |
 | --- | --- |
 | Programs | `git` or `rex` is missing from `PATH`, or `mise` is missing while a plugin declares tools |
 | Plugin list | `plugins.lua` is missing or invalid |
 | Rex configuration | The file lacks the loader line, or contains it more than once |
-| Lock and checkouts | A declaration is absent from the lockfile, or a checkout is missing or differs from its commit |
+| Lock and checkouts | The lockfile and declarations disagree, or a checkout is missing or differs from its commit |
 | Tools | mise cannot resolve a declared executable |
 | Active generation | No generation is active, or `plugins.lua` or the lockfile changed after the last sync |
-| Rex validation | Rex rejects the configuration with the active generation. This check runs plugin code. Baxter skips it until the files above match. |
+| Rex validation | Rex rejects the configuration with the active generation. This check runs plugin code. Baxter skips it if the declarations, lockfile, checkouts, or generation disagree. |
 | Running server | No server answers, or the server loaded another generation or configuration |
 
 Baxter itself contacts neither GitHub nor the plugin repositories, so it does not check [signers](plugins.md#signers) again.
@@ -165,9 +168,9 @@ Before it replaces the file, Baxter checks three things.
 2. The executable carries build provenance that the Release workflow signed at the release tag.
 3. The new executable runs and reports the release version.
 
-A release from a private repository has no provenance and attaches no `bxtr_<version>.sigstore.json` bundle. Baxter installs it on its checksum and prints a warning.
+If the release has neither an attestation for the executable nor a `bxtr_<version>.sigstore.json` bundle, Baxter skips the provenance requirement and prints a warning.
 A matching checksum shows that the archive downloaded intact. It doesn't show which workflow built it.
-Baxter never installs a release that attaches the bundle unless the provenance verifies, and never one whose provenance fails verification.
+Baxter stops if verification fails or if the release includes a bundle but the executable lacks provenance.
 
 `--check` prints whether a newer release exists and changes nothing.
 Set `GH_TOKEN` or `GITHUB_TOKEN` to read a private repository or to raise the GitHub rate limit.
