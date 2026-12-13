@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -243,15 +245,19 @@ func (a app) activate(ctx context.Context, c candidate) error {
 		return errors.Join(err, os.RemoveAll(gen))
 	}
 	if c.write {
+		// Resolving and validating take time. An edit saved meanwhile wins.
+		if !a.listIs(c.original) {
+			return errors.Join(fmt.Errorf("%s changed while Baxter worked; run the command again", a.list), os.RemoveAll(gen))
+		}
 		if err := store.WriteFile(a.list, c.src); err != nil {
-			return errors.Join(fmt.Errorf("write %s: %w", a.list, err), os.RemoveAll(gen))
+			return errors.Join(fmt.Errorf("write %s: %w", a.list, err), a.restoreList(c), os.RemoveAll(gen))
 		}
 	}
 	if err = a.store.Activate(gen, pins); err != nil {
 		// Activate can fail after it switched the link, for example while it
 		// removes its journal. The new list then matches the installation.
 		if active, _ := os.Readlink(a.store.ActivePath()); c.write && filepath.Base(active) != filepath.Base(gen) {
-			err = errors.Join(err, a.restoreList(c.original))
+			err = errors.Join(err, a.restoreList(c))
 		}
 		return err
 	}
@@ -286,11 +292,25 @@ func (a app) activate(ctx context.Context, c candidate) error {
 	return nil
 }
 
-// restoreList undoes the write of a candidate list. A list that did not exist
-// is removed again. A symlinked path keeps its link and loses the new file.
-func (a app) restoreList(original []byte) error {
-	if original != nil {
-		return store.WriteFile(a.list, original)
+// listIs reports whether plugins.lua holds want. A nil want means that the
+// file does not exist.
+func (a app) listIs(want []byte) bool {
+	got, err := os.ReadFile(a.list)
+	if want == nil {
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	return err == nil && bytes.Equal(got, want)
+}
+
+// restoreList undoes the write of a candidate list, unless the write never
+// landed or the file changed again. A list that did not exist is removed. A
+// symlinked path keeps its link and loses the new file.
+func (a app) restoreList(c candidate) error {
+	if !a.listIs(c.src) {
+		return nil
+	}
+	if c.original != nil {
+		return store.WriteFile(a.list, c.original)
 	}
 	created, err := filepath.EvalSymlinks(a.list)
 	if err != nil {

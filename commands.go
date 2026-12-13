@@ -357,9 +357,9 @@ func (a app) ownRelease() (selfUpdater, error) {
 }
 
 // selfUpdate replaces the executable with the latest release build. A release
-// without build provenance, as a private repository publishes, is installed
-// on its checksum with a warning. One whose provenance fails verification is
-// never installed.
+// that attaches no attestation bundle, as a private repository publishes, is
+// installed on its checksum with a warning. A release that attaches one must
+// verify, and so must any executable that has an attestation.
 func (a app) selfUpdate(ctx context.Context, u selfUpdater, check bool) error {
 	latest, err := u.releases.Latest(ctx)
 	if err != nil {
@@ -381,6 +381,9 @@ func (a app) selfUpdate(ctx context.Context, u selfUpdater, check bool) error {
 	switch err := u.verify(ctx, digest, latest.Version); {
 	case err == nil:
 		a.printf("Verified the build provenance from %s.\n", releaseSigner)
+	case errors.Is(err, executable.ErrNoAttestation) && latest.Signed():
+		// The release claims a signature that this executable lacks.
+		return fmt.Errorf("release %s attaches a signed bundle, but this executable has no build provenance: %w", latest.Version, err)
 	case errors.Is(err, executable.ErrNoAttestation):
 		a.printf("Warning: release %s has no signed build provenance. Its checksum shows an intact download, not which workflow built it.\n", latest.Version)
 	default:

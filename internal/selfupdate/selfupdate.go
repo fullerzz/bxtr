@@ -50,6 +50,13 @@ type Release struct {
 	assets  map[string]int64
 }
 
+// Signed reports whether the release attaches the attestation bundle that
+// the Release workflow adds to every build it signed.
+func (r Release) Signed() bool {
+	_, found := r.assets["bxtr_"+r.Version+".sigstore.json"]
+	return found
+}
+
 var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
 
 // Latest returns the newest release that is neither a draft nor a prerelease.

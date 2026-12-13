@@ -24,10 +24,13 @@ import (
 )
 
 // The Rex stand-in accepts every configuration until the file reject exists.
+// While the file save names a path, each check appends a line to that path,
+// as a user who saves plugins.lua during a command does.
 // A reload makes it report the generation that is active on disk.
 const fakeRex = `#!/bin/sh
 case "$*" in
 	"--autostart=false config check "*)
+		[ ! -e "$BXTR_TEST_REX/save" ] || echo '-- saved by hand' >> "$(cat "$BXTR_TEST_REX/save")"
 		[ ! -e "$BXTR_TEST_REX/reject" ] || {
 			echo '{"diagnostics":[{"severity":"error","message":"rejected by the fixture"}]}'
 			exit 1
@@ -347,6 +350,54 @@ func TestFailedActivationRestoresTheList(t *testing.T) {
 	}
 }
 
+func TestManualSaveDuringCommandWins(t *testing.T) {
+	w := newWorld(t)
+	w.repository("owner/plugin").commit(map[string]string{"init.lua": "return {}"}, "v1.0.0")
+	w.repository("owner/second").commit(map[string]string{"init.lua": "return {}"}, "v1.0.0")
+	w.write(filepath.Join(w.rexState, "save"), w.list)
+	w.fail("changed while Baxter worked", "add", "owner/plugin")
+	if got := w.read(w.list); got != "-- saved by hand\n" {
+		t.Fatalf("plugins.lua:\n%s", got)
+	}
+	if err := os.Remove(filepath.Join(w.rexState, "save")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(w.list); err != nil {
+		t.Fatal(err)
+	}
+	w.run("add", "owner/plugin")
+	list, lock := w.read(w.list), w.read(w.lock)
+	w.write(filepath.Join(w.rexState, "save"), w.list)
+	w.fail("changed while Baxter worked", "add", "owner/second")
+	w.fail("changed while Baxter worked", "remove", "owner/plugin")
+	if got := w.read(w.list); got != list+"-- saved by hand\n-- saved by hand\n" || w.read(w.lock) != lock {
+		t.Fatalf("plugins.lua:\n%s", got)
+	}
+}
+
+// The directory accepts the new list but cannot be synced, so the write
+// reports an error after the file changed.
+func TestFailedWriteRestoresTheList(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	w := newWorld(t)
+	w.repository("owner/plugin").commit(map[string]string{"init.lua": "return {}"}, "v1.0.0")
+	w.repository("owner/second").commit(map[string]string{"init.lua": "return {}"}, "v1.0.0")
+	w.run("add", "owner/plugin")
+	list, lock := w.read(w.list), w.read(w.lock)
+	config := filepath.Dir(w.list)
+	if err := os.Chmod(config, 0o300); err != nil { // #nosec G302 -- The test directory must stay writable and traversable.
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(config, 0o700) }) // #nosec G302 -- Restore the private test directory.
+	w.fail("write "+w.list, "add", "owner/second")
+	w.fail("write "+w.list, "remove", "owner/plugin")
+	if w.read(w.list) != list || w.read(w.lock) != lock {
+		t.Fatalf("a failed write kept its edit:\n%s", w.read(w.list))
+	}
+}
+
 func TestAddRefusesComputedList(t *testing.T) {
 	w := newWorld(t)
 	w.repository("owner/plugin").commit(map[string]string{"init.lua": "return {}"}, "v1.0.0")
@@ -497,6 +548,16 @@ func TestDoctor(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The checkouts of a changed lock are not those of the active generation.
+	lock := w.read(w.lock)
+	w.write(w.lock, lock+"\n")
+	out = w.run("doctor")
+	w.contains(out, "warn  "+w.lock+" changed after the last sync")
+	if strings.Contains(out, "Rex accepts") {
+		t.Fatalf("doctor loaded a generation it did not verify:\n%s", out)
+	}
+	w.write(w.lock, lock)
+
 	w.write(w.config, "-- "+loaderLine+"\n")
 	w.contains(w.fail("doctor found 1 problem(s)", "doctor"), "fail  "+w.config+" contains the Baxter loader line 0 times", "bxtr init")
 	w.write(w.config, loaderLine+"\n")
@@ -508,7 +569,7 @@ func TestDoctor(t *testing.T) {
 
 // ownBuild serves one release of Baxter for this test's platform. The
 // executable is a script that reports the release version.
-func ownBuild(t *testing.T, version string, verify error) selfUpdater {
+func ownBuild(t *testing.T, version string, verify error, signed bool) selfUpdater {
 	t.Helper()
 	name := "bxtr_" + version + "_plan9_mips"
 	var packed bytes.Buffer
@@ -530,9 +591,11 @@ func ownBuild(t *testing.T, version string, verify error) selfUpdater {
 			_, _ = w.Write(assets[id])
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": "v" + version, "assets": []map[string]any{
-			{"id": 0, "name": name + ".tar.gz"}, {"id": 1, "name": "checksums.txt"},
-		}})
+		listed := []map[string]any{{"id": 0, "name": name + ".tar.gz"}, {"id": 1, "name": "checksums.txt"}}
+		if signed {
+			listed = append(listed, map[string]any{"id": 2, "name": "bxtr_" + version + ".sigstore.json"})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": "v" + version, "assets": listed})
 	}))
 	t.Cleanup(server.Close)
 	target := filepath.Join(t.TempDir(), "bxtr")
@@ -558,22 +621,24 @@ func TestSelfUpdate(t *testing.T) {
 		name             string
 		current, release string
 		verify           error
-		check            bool
+		check, signed    bool
 		message, output  string
 		replaced         bool
 	}{
-		{name: "signed", current: "1.0.0", release: "1.1.0", output: "Verified the build provenance from fullerzz/bxtr/.github/workflows/release.yml.", replaced: true},
+		{name: "signed", current: "1.0.0", release: "1.1.0", signed: true, output: "Verified the build provenance from fullerzz/bxtr/.github/workflows/release.yml.", replaced: true},
 		{name: "source build", current: "dev", release: "1.1.0", output: "from bxtr dev to 1.1.0", replaced: true},
 		{name: "current", current: "1.1.0", release: "1.1.0", output: "bxtr 1.1.0 is up to date (latest release: 1.1.0)."},
 		{name: "ahead of the release", current: "1.2.0-0.20261212222805-386d4f888f38", release: "1.1.0", output: "is up to date"},
 		{name: "check", current: "1.0.0", release: "1.1.0", check: true, output: "bxtr 1.1.0 is available (installed: 1.0.0). Run bxtr self-update to install it."},
 		{name: "unsigned", current: "1.0.0", release: "1.1.0", verify: unsigned, output: "Warning: release 1.1.0 has no signed build provenance.", replaced: true},
+		{name: "signed release without provenance", current: "1.0.0", release: "1.1.0", verify: unsigned, signed: true, message: "attaches a signed bundle, but this executable has no build provenance"},
 		{name: "forged", current: "1.0.0", release: "1.1.0", verify: forged, message: "failed provenance verification"},
+		{name: "forged signed release", current: "1.0.0", release: "1.1.0", verify: forged, signed: true, message: "failed provenance verification"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var out bytes.Buffer
 			a := app{out: &out}
-			own := ownBuild(t, test.release, test.verify)
+			own := ownBuild(t, test.release, test.verify, test.signed)
 			own.current = test.current
 			err := a.selfUpdate(t.Context(), own, test.check)
 			if (test.message == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), test.message)) {

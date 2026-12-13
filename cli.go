@@ -167,7 +167,7 @@ func rootCommand() *cli.Command {
 				Name: "self-update", Usage: "Replace bxtr with the latest release build",
 				Description: "Baxter checks the release archive against its checksum, and the executable\n" +
 					"against the build provenance that the Release workflow signed.\n" +
-					"It installs a release that has no provenance with a warning.\n" +
+					"It installs a release that attaches no signed bundle on its checksum, with a warning.\n" +
 					"Set GH_TOKEN or GITHUB_TOKEN to read a private repository.",
 				HideHelpCommand: true,
 				Flags: []cli.Flag{

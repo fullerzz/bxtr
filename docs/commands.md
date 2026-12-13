@@ -43,6 +43,7 @@ If the repository has several modules, or none in those places, pass `--module` 
 
 Baxter validates the Rex configuration with the new entry before it writes `plugins.lua`.
 A failed command leaves the file, the lockfile, and the active generation unchanged.
+If you save `plugins.lua` while the command runs, Baxter keeps your version and stops. Run the command again.
 The `--reload` flag has the same effect as in [`bxtr sync`](#bxtr-sync).
 
 Flags cannot carry Lua code. To pass options to the module, add a [`setup` function](plugins.md#modules-and-scripts) to the entry and run `bxtr sync`.
@@ -143,7 +144,7 @@ The command exits with status 1 if a check fails. It repairs nothing.
 | Lock and checkouts | A declaration is absent from the lockfile, or a checkout is missing or differs from its commit |
 | Tools | mise cannot resolve a declared executable |
 | Active generation | No generation is active, or `plugins.lua` or the lockfile changed after the last sync |
-| Rex validation | Rex rejects the configuration with the active generation. This check runs plugin code. |
+| Rex validation | Rex rejects the configuration with the active generation. This check runs plugin code. Baxter skips it until the files above match. |
 | Running server | No server answers, or the server loaded another generation or configuration |
 
 Baxter itself contacts neither GitHub nor the plugin repositories, so it does not check [signers](plugins.md#signers) again.
@@ -164,9 +165,9 @@ Before it replaces the file, Baxter checks three things.
 2. The executable carries build provenance that the Release workflow signed at the release tag.
 3. The new executable runs and reports the release version.
 
-A release from a private repository has no provenance. Baxter installs it on its checksum and prints a warning.
+A release from a private repository has no provenance and attaches no `bxtr_<version>.sigstore.json` bundle. Baxter installs it on its checksum and prints a warning.
 A matching checksum shows that the archive downloaded intact. It doesn't show which workflow built it.
-Baxter never installs a release whose provenance fails verification.
+Baxter never installs a release that attaches the bundle unless the provenance verifies, and never one whose provenance fails verification.
 
 `--check` prints whether a newer release exists and changes nothing.
 Set `GH_TOKEN` or `GITHUB_TOKEN` to read a private repository or to raise the GitHub rate limit.

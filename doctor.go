@@ -49,9 +49,11 @@ func (a app) doctor(ctx context.Context) error {
 	if declared {
 		synced := c.checkLock(ctx, list)
 		c.checkTools(ctx, list)
-		generation := c.checkGeneration(src)
+		generation, current := c.checkGeneration(src)
 		if rex && loader && generation != "" {
-			if synced {
+			// The checkouts verified above are those of the lock. Load the
+			// active generation only if it was built from that lock.
+			if synced && current {
 				c.checkConfig(ctx, generation)
 			}
 			c.checkServer(ctx, generation)
@@ -173,23 +175,23 @@ func (c *checkup) checkTools(ctx context.Context, list []plugins.Plugin) {
 }
 
 // checkGeneration checks the active generation against the files it was built
-// from, and returns its directory, or "".
-func (c *checkup) checkGeneration(src []byte) string {
+// from. It returns its directory, or "", and whether it matches those files.
+func (c *checkup) checkGeneration(src []byte) (string, bool) {
 	target, err := os.Readlink(c.store.ActivePath())
 	if err != nil {
 		c.fail("Run bxtr sync.", "no generation is active: %v", err)
-		return ""
+		return "", false
 	}
 	generation := filepath.Join(c.store.Root, target)
 	snapshot, err := os.ReadFile(filepath.Join(generation, "plugins.lua")) // #nosec G304 -- A file of the active generation.
 	if err != nil {
 		c.fail("Run bxtr sync.", "the active generation is incomplete: %v", err)
-		return ""
+		return "", false
 	}
 	pins, err := os.ReadFile(filepath.Join(generation, "pins.json")) // #nosec G304 -- A file of the active generation.
 	if err != nil {
 		c.fail("Run bxtr sync.", "the active generation is incomplete: %v", err)
-		return ""
+		return "", false
 	}
 	// A missing lock reads as empty and differs from every generation.
 	lock, _ := os.ReadFile(c.store.LockPath)
@@ -200,8 +202,9 @@ func (c *checkup) checkGeneration(src []byte) string {
 		c.warn("Run bxtr sync.", "%s changed after the last sync", c.store.LockPath)
 	default:
 		c.ok("the active generation %s matches the plugin list and the lock", filepath.Base(generation))
+		return generation, true
 	}
-	return generation
+	return generation, false
 }
 
 // checkConfig loads the Rex configuration with the active loader, as a reload would.
