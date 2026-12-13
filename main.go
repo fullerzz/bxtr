@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,6 +42,8 @@ func buildVersion() string {
 type app struct {
 	list, config string
 	store        store.Store
+	// out receives the progress and results of a command.
+	out io.Writer
 }
 
 func settings() (app, error) {
@@ -66,7 +69,7 @@ func settings() (app, error) {
 			return app{}, err
 		}
 	}
-	return app{paths[0], paths[1], store.Store{Root: paths[2], LockPath: filepath.Join(filepath.Dir(paths[0]), "plugins.lock.json")}}, nil
+	return app{paths[0], paths[1], store.Store{Root: paths[2], LockPath: filepath.Join(filepath.Dir(paths[0]), "plugins.lock.json")}, os.Stdout}, nil
 }
 
 type index map[string]map[string]string
@@ -114,21 +117,36 @@ func (a app) install(ctx context.Context, name string) error {
 		return err
 	}
 	for _, p := range ps {
-		for _, bin := range toolNames(p) {
-			if err := executable.Install(ctx, filepath.Dir(a.list), bin, p.Tools[bin]); err != nil {
-				return fmt.Errorf("%s: %w", p.Source, err)
-			}
-			if _, err := a.resolveTool(ctx, p, bin); err != nil {
-				return err
-			}
-			if signer := p.Signers[bin]; signer != "" {
-				fmt.Printf("%s: %s ready, attested by %s\n", p.Source, bin, signer)
-				continue
-			}
-			fmt.Printf("%s: %s ready\n", p.Source, bin)
+		if err := a.installTools(ctx, p, toolNames(p)); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// installTools provisions the named tools of a plugin through mise and
+// checks them against the plugin's signers.
+func (a app) installTools(ctx context.Context, p plugins.Plugin, names []string) error {
+	for _, bin := range names {
+		if err := executable.Install(ctx, filepath.Dir(a.list), bin, p.Tools[bin]); err != nil {
+			return fmt.Errorf("%s: %w", p.Source, err)
+		}
+		if _, err := a.resolveTool(ctx, p, bin); err != nil {
+			return err
+		}
+		if signer := p.Signers[bin]; signer != "" {
+			a.printf("%s: %s ready, attested by %s\n", p.Source, bin, signer)
+			continue
+		}
+		a.printf("%s: %s ready\n", p.Source, bin)
+	}
+	return nil
+}
+
+// printf reports progress. A closed pipe must not undo a finished change, so
+// a failed write is dropped.
+func (a app) printf(format string, args ...any) {
+	_, _ = fmt.Fprintf(a.out, format, args...)
 }
 
 // resolveTool finds a declared executable. When the plugin names its signer,
@@ -168,66 +186,117 @@ func (a app) declarations(ps []plugins.Plugin) ([]store.Ref, error) {
 	return refs, nil
 }
 
-func (a app) sync(ctx context.Context, update bool, selected string, reload bool) error {
+func (a app) sync(ctx context.Context, reload bool) error {
 	return a.store.WithLock(func() error {
 		src, ps, err := a.readList(ctx)
 		if err != nil {
 			return err
 		}
-		if _, err = selectPlugin(ps, selected); err != nil {
-			return err
-		}
-		refs, err := a.declarations(ps)
+		lock, err := a.store.ReadLock()
 		if err != nil {
 			return err
 		}
-		old, err := a.store.ReadLock()
-		if err != nil {
-			return err
-		}
-		pins, err := a.store.Resolve(ctx, refs, old, update, selected)
-		if err != nil {
-			return err
-		}
-		installed, scripts, err := a.resolveInstallation(ctx, ps, pins)
-		if err != nil {
-			return err
-		}
-		gen, err := a.store.NewGeneration()
-		if err != nil {
-			return err
-		}
-		if err := a.stage(ctx, gen, src, installed, scripts); err != nil {
-			return errors.Join(err, os.RemoveAll(gen))
-		}
-		if err = a.store.Activate(gen, pins); err != nil {
-			return err
-		}
-		for _, p := range pins {
-			i := slices.IndexFunc(old, func(v store.Pin) bool { return v.Source == p.Source })
-			switch {
-			case i < 0:
-				fmt.Printf("%s: %s\n", p.Source, p.Commit)
-			case old[i].Commit != p.Commit:
-				fmt.Printf("%s: %s -> %s\n", p.Source, old[i].Commit, p.Commit)
-			}
-		}
-		fmt.Printf("Installed and validated %d plugin(s) on disk.\n", len(ps))
-		if !reload {
-			return nil
-		}
-		if err := reloadRex(ctx); err != nil {
-			return fmt.Errorf("files activated on disk; Rex reload failed: %w", err)
-		}
-		if err := confirmReload(ctx, gen, a.config); err != nil {
-			return fmt.Errorf("files activated on disk; could not confirm live activation: %w", err)
-		}
-		if err := a.store.FinishActivation(); err != nil {
-			return err
-		}
-		fmt.Println("Confirmed the new Baxter generation in the running Rex server.")
-		return nil
+		return a.activate(ctx, candidate{src: src, plugins: ps, lock: lock, reload: reload})
 	})
+}
+
+// candidate is a plugin list to install in place of the active generation.
+type candidate struct {
+	src     []byte
+	plugins []plugins.Plugin
+	// lock holds the pins that unchanged declarations keep. seed adds pins
+	// that the command already resolved for declarations new to the lock.
+	lock, seed []store.Pin
+	// update resolves moving references again, for selected or for all.
+	update   bool
+	selected string
+	// write replaces plugins.lua with src once Rex accepts the candidate.
+	// original holds the bytes to restore, or nil if the file did not exist.
+	write    bool
+	original []byte
+	reload   bool
+}
+
+// activate validates a candidate and makes it the active generation. It runs
+// under the store lock. A candidate that fails leaves plugins.lua, the lock,
+// and the active generation as they were. Only the lock and the generation
+// share a journal: a process killed between the two writes leaves the new
+// plugins.lua with the old installation, as a manual edit does, until bxtr sync.
+func (a app) activate(ctx context.Context, c candidate) error {
+	refs, err := a.declarations(c.plugins)
+	if err != nil {
+		return err
+	}
+	pins, err := a.store.Resolve(ctx, refs, append(slices.Clone(c.lock), c.seed...), c.update, c.selected)
+	if err != nil {
+		return err
+	}
+	installed, scripts, err := a.resolveInstallation(ctx, c.plugins, pins)
+	if err != nil {
+		return err
+	}
+	gen, err := a.store.NewGeneration()
+	if err != nil {
+		return err
+	}
+	if err := a.stage(ctx, gen, c.src, installed, scripts); err != nil {
+		return errors.Join(err, os.RemoveAll(gen))
+	}
+	if c.write {
+		if err := store.WriteFile(a.list, c.src); err != nil {
+			return errors.Join(fmt.Errorf("write %s: %w", a.list, err), os.RemoveAll(gen))
+		}
+	}
+	if err = a.store.Activate(gen, pins); err != nil {
+		// Activate can fail after it switched the link, for example while it
+		// removes its journal. The new list then matches the installation.
+		if active, _ := os.Readlink(a.store.ActivePath()); c.write && filepath.Base(active) != filepath.Base(gen) {
+			err = errors.Join(err, a.restoreList(c.original))
+		}
+		return err
+	}
+	for _, p := range pins {
+		i := slices.IndexFunc(c.lock, func(v store.Pin) bool { return strings.EqualFold(v.Source, p.Source) })
+		switch {
+		case i < 0:
+			a.printf("%s: %s\n", p.Source, p.Commit)
+		case c.lock[i].Commit != p.Commit:
+			a.printf("%s: %s -> %s\n", p.Source, c.lock[i].Commit, p.Commit)
+		}
+	}
+	for _, old := range c.lock {
+		if !slices.ContainsFunc(pins, func(v store.Pin) bool { return strings.EqualFold(v.Source, old.Source) }) {
+			a.printf("%s: removed\n", old.Source)
+		}
+	}
+	a.printf("Installed and validated %d plugin(s) on disk.\n", len(c.plugins))
+	if !c.reload {
+		return nil
+	}
+	if err := reloadRex(ctx); err != nil {
+		return fmt.Errorf("files activated on disk; Rex reload failed: %w", err)
+	}
+	if err := confirmReload(ctx, gen, a.config); err != nil {
+		return fmt.Errorf("files activated on disk; could not confirm live activation: %w", err)
+	}
+	if err := a.store.FinishActivation(); err != nil {
+		return err
+	}
+	a.printf("Confirmed the new Baxter generation in the running Rex server.\n")
+	return nil
+}
+
+// restoreList undoes the write of a candidate list. A list that did not exist
+// is removed again. A symlinked path keeps its link and loses the new file.
+func (a app) restoreList(original []byte) error {
+	if original != nil {
+		return store.WriteFile(a.list, original)
+	}
+	created, err := filepath.EvalSymlinks(a.list)
+	if err != nil {
+		return err
+	}
+	return os.Remove(created)
 }
 
 func (a app) resolveInstallation(ctx context.Context, ps []plugins.Plugin, pins []store.Pin) ([]plugins.Installed, index, error) {
@@ -296,25 +365,39 @@ func reloadRex(ctx context.Context) error {
 }
 
 func confirmReload(ctx context.Context, gen, config string) error {
+	loaded, err := serverGeneration(ctx)
+	if err != nil {
+		return err
+	}
+	if loaded == gen+" via "+config {
+		return nil
+	}
+	return fmt.Errorf("server did not report Baxter generation %s from %s; check the server's --config and data directory", filepath.Base(gen), config)
+}
+
+// serverGeneration asks the running Rex server which generation it loaded and
+// from which configuration, as "GENERATION via CONFIG". It returns "" for a
+// server that has not loaded Baxter.
+func serverGeneration(ctx context.Context) (string, error) {
 	cmd := exec.CommandContext(ctx, "rex", "--autostart=false", "actions", "--json")
 	// REX_CLIENT changes this command into a client-side action listing.
 	cmd.Env = append(os.Environ(), "REX_CLIENT=")
 	out, err := cmd.Output()
 	if err != nil {
-		return fmt.Errorf("read Rex server actions: %w", err)
+		return "", fmt.Errorf("read Rex server actions: %w", err)
 	}
 	var report struct {
 		Actions []struct{ Name, Description string }
 	}
 	if err := json.Unmarshal(out, &report); err != nil {
-		return err
+		return "", err
 	}
 	for _, action := range report.Actions {
-		if action.Name == plugins.GenerationAction && action.Description == gen+" via "+config {
-			return nil
+		if action.Name == plugins.GenerationAction {
+			return action.Description, nil
 		}
 	}
-	return fmt.Errorf("server did not report Baxter generation %s from %s; check the server's --config and data directory", filepath.Base(gen), config)
+	return "", nil
 }
 
 func (a app) activeScripts() (index, error) {

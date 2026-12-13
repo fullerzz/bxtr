@@ -29,4 +29,5 @@ Baxter stores checkouts and generated files under `$XDG_DATA_HOME/bxtr/`.
 
 ## GitHub access
 
-`GH_TOKEN` and `GITHUB_TOKEN` supply credentials for GitHub API requests during attestation checks. Authenticated requests have a higher rate limit.
+`GH_TOKEN` and `GITHUB_TOKEN` supply credentials for GitHub API requests during attestation checks and [`bxtr self-update`](commands.md#bxtr-self-update).
+Authenticated requests have a higher rate limit. Baxter fetches plugin repositories without credentials.

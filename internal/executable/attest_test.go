@@ -2,6 +2,7 @@ package executable
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -61,6 +62,19 @@ func TestVerifyDigestAcceptsReleaseProvenance(t *testing.T) {
 	}
 	if err := a.verifyDigest(t.Context(), fixtureDigest, want); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVerifyDigestByDeclaration(t *testing.T) {
+	a, _ := fixtureAttestations(t, false)
+	if err := a.VerifyDigest(t.Context(), fixtureDigest, fixtureSpec, fixtureSigner); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.VerifyDigest(t.Context(), strings.Repeat("0", 64), fixtureSpec, fixtureSigner); !errors.Is(err, ErrNoAttestation) {
+		t.Fatalf("VerifyDigest of an unattested digest = %v", err)
+	}
+	if err := a.VerifyDigest(t.Context(), fixtureDigest, "rex-sesh@0.2.0", fixtureSigner); err == nil || errors.Is(err, ErrNoAttestation) {
+		t.Fatalf("VerifyDigest accepted a spec without a repository: %v", err)
 	}
 }
 

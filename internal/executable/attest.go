@@ -35,6 +35,11 @@ var (
 	githubSpecPrefix = regexp.MustCompile(`^github:([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)(\[[^\]]*\])?@`)
 )
 
+// ErrNoAttestation reports a repository that publishes no attestation for an
+// executable. A failed verification of an attestation it does publish is a
+// different error.
+var ErrNoAttestation = errors.New("the repository publishes no attestation for this executable")
+
 // ValidSigner accepts a GitHub Actions workflow path, as gh attestation verify
 // takes for --signer-workflow.
 func ValidSigner(signer string) bool {
@@ -167,6 +172,16 @@ func fileDigest(path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// VerifyDigest requires build provenance from signer for the SHA-256 digest of
+// an executable in the release that spec names. It keeps no record and no copy.
+func (a Attestations) VerifyDigest(ctx context.Context, digest, spec, signer string) error {
+	want, err := attestedRelease(spec, signer)
+	if err != nil {
+		return err
+	}
+	return a.verifyDigest(ctx, digest, want)
+}
+
 func (a Attestations) verifyDigest(ctx context.Context, digest string, want verifiedRecord) error {
 	return a.verifyRelease(ctx, digest, want, releaseRefs(want.Version))
 }
@@ -249,7 +264,7 @@ func (a Attestations) verifyRelease(ctx context.Context, digest string, want ver
 		cursor = next
 	}
 	if len(failures) == 0 {
-		return fmt.Errorf("%s publishes no attestation bundle for this executable", want.Repository)
+		return fmt.Errorf("%s: %w", want.Repository, ErrNoAttestation)
 	}
 	return fmt.Errorf("no attestation from %s for release %s verified: %w", want.Signer, want.Version, errors.Join(failures...))
 }
@@ -299,7 +314,7 @@ func (a Attestations) fetch(ctx context.Context, repository, digest, cursor stri
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		return nil, "", fmt.Errorf("%s publishes no attestation for this executable", repository)
+		return nil, "", fmt.Errorf("%s: %w", repository, ErrNoAttestation)
 	default:
 		return nil, "", fmt.Errorf("fetch attestations from %s: %s: %s", endpoint, response.Status, strings.TrimSpace(string(body)))
 	}

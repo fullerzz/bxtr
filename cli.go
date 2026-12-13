@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 
 	"github.com/urfave/cli/v3"
 
@@ -15,8 +18,9 @@ func rootCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "bxtr",
 		Usage: "Baxter for Rex",
-		Description: "Edit $XDG_CONFIG_HOME/bxtr/plugins.lua, then run bxtr sync.\n" +
-			"bxtr init prints the line to insert in your Rex configuration.",
+		Description: "bxtr init prints the line to insert in your Rex configuration.\n" +
+			"bxtr add OWNER/REPO declares a plugin in $XDG_CONFIG_HOME/bxtr/plugins.lua and installs it.\n" +
+			"After you edit that file yourself, run bxtr sync.",
 		ConfigureShellCompletionCommand: configureCompletion,
 		// main owns error reporting and propagates child exit codes.
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
@@ -65,18 +69,59 @@ func rootCommand() *cli.Command {
 				}),
 			},
 			{
-				Name: "sync", Usage: "Install and validate plugins at locked revisions",
-				HideHelpCommand: true, Flags: reloadFlags(),
-				Action: withApp(0, 0, func(ctx context.Context, cmd *cli.Command, a app) error {
-					return a.sync(ctx, false, "", cmd.Bool("reload"))
+				Name: "add", Usage: "Declare a plugin and install it", ArgsUsage: "OWNER/REPO",
+				Description: "Without --tag, --branch, or --commit, Baxter declares the newest release tag,\n" +
+					"or the default branch of a repository that has no release tag.\n" +
+					"Without --module or --script, it declares the repository's init.lua or lua/*/init.lua.",
+				HideHelpCommand: true, DisableSliceFlagSeparator: true,
+				Flags: append([]cli.Flag{
+					&cli.StringFlag{Name: "tag", Usage: "Pin the plugin to `TAG`", OnlyOnce: true},
+					&cli.StringFlag{Name: "branch", Usage: "Track `BRANCH`", OnlyOnce: true},
+					&cli.StringFlag{Name: "commit", Usage: "Pin the plugin to the full `HASH`", OnlyOnce: true},
+					&cli.StringFlag{Name: "module", Usage: "Load the Lua file at `PATH` in the repository", OnlyOnce: true},
+					&cli.StringSliceFlag{Name: "script", Usage: "Expose a Lua file to bxtr run, as `NAME=PATH`"},
+					&cli.StringSliceFlag{Name: "tool", Usage: "Declare an executable that mise installs, as `NAME=SPEC`"},
+					&cli.StringSliceFlag{Name: "signer", Usage: "Require the workflow that attests a tool, as `NAME=WORKFLOW`"},
+				}, reloadFlags()...),
+				Action: withApp(1, 1, func(ctx context.Context, cmd *cli.Command, a app) error {
+					request, err := addRequest(cmd)
+					if err != nil {
+						return err
+					}
+					return a.add(ctx, request)
 				}),
 			},
 			{
-				Name: "update", Usage: "Refresh plugin revisions", ArgsUsage: "[OWNER/REPO]",
+				Name: "remove", Usage: "Delete a plugin's declaration and uninstall it", ArgsUsage: "OWNER/REPO",
 				HideHelpCommand: true, Flags: reloadFlags(),
 				ShellComplete: completePlugins,
+				Action: withApp(1, 1, func(ctx context.Context, cmd *cli.Command, a app) error {
+					return a.remove(ctx, cmd.Args().First(), cmd.Bool("reload"))
+				}),
+			},
+			{
+				Name: "sync", Usage: "Install and validate plugins at locked revisions",
+				HideHelpCommand: true, Flags: reloadFlags(),
+				Action: withApp(0, 0, func(ctx context.Context, cmd *cli.Command, a app) error {
+					return a.sync(ctx, cmd.Bool("reload"))
+				}),
+			},
+			{
+				Name: "update", Usage: "Check for and install newer plugin revisions", ArgsUsage: "[OWNER/REPO]",
+				HideHelpCommand: true,
+				Flags: append([]cli.Flag{
+					&cli.BoolFlag{Name: "check", Usage: "Report available updates and change nothing", OnlyOnce: true, HideDefault: true},
+					&cli.BoolFlag{Name: "latest", Usage: "Move tag declarations to the newest release", OnlyOnce: true, HideDefault: true},
+				}, reloadFlags()...),
+				ShellComplete: completePlugins,
 				Action: withApp(0, 1, func(ctx context.Context, cmd *cli.Command, a app) error {
-					return a.sync(ctx, true, cmd.Args().First(), cmd.Bool("reload"))
+					if cmd.Bool("check") {
+						if cmd.Bool("latest") || cmd.Bool("reload") {
+							return errors.New("--check changes nothing; use it without --latest and --reload")
+						}
+						return a.checkUpdates(ctx, cmd.Args().First())
+					}
+					return a.update(ctx, cmd.Args().First(), cmd.Bool("latest"), cmd.Bool("reload"))
 				}),
 			},
 			{
@@ -111,6 +156,34 @@ func rootCommand() *cli.Command {
 					return a.store.WithLock(a.store.Clean)
 				}),
 			},
+			{
+				Name: "doctor", Usage: "Check the configuration and the installation",
+				HideHelpCommand: true,
+				Action: withApp(0, 0, func(ctx context.Context, _ *cli.Command, a app) error {
+					return a.doctor(ctx)
+				}),
+			},
+			{
+				Name: "self-update", Usage: "Replace bxtr with the latest release build",
+				Description: "Baxter checks the release archive against its checksum, and the executable\n" +
+					"against the build provenance that the Release workflow signed.\n" +
+					"It installs a release that has no provenance with a warning.\n" +
+					"Set GH_TOKEN or GITHUB_TOKEN to read a private repository.",
+				HideHelpCommand: true,
+				Flags: []cli.Flag{
+					&cli.BoolFlag{Name: "check", Usage: "Report a newer release and change nothing", OnlyOnce: true, HideDefault: true},
+				},
+				Action: withApp(0, 0, func(ctx context.Context, cmd *cli.Command, a app) error {
+					// An interrupt cancels the download and removes the staged build.
+					ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+					defer stop()
+					own, err := a.ownRelease()
+					if err != nil {
+						return err
+					}
+					return a.selfUpdate(ctx, own, cmd.Bool("check"))
+				}),
+			},
 		},
 	}
 }
@@ -131,8 +204,39 @@ func withApp(minArgs, maxArgs int, action func(context.Context, *cli.Command, ap
 		if err != nil {
 			return err
 		}
+		a.out = cmd.Writer
 		return action(ctx, cmd, a)
 	}
+}
+
+// addRequest reads the declaration that the flags of bxtr add describe.
+func addRequest(cmd *cli.Command) (addition, error) {
+	request := addition{source: cmd.Args().First(), module: cmd.String("module"), reload: cmd.Bool("reload")}
+	if !plugins.ValidSource(request.source) {
+		return request, fmt.Errorf("invalid GitHub repository %q", request.source)
+	}
+	for _, kind := range []string{"tag", "branch", "commit"} {
+		if !cmd.IsSet(kind) {
+			continue
+		}
+		if request.kind != "" {
+			return request, errors.New("use only one of --tag, --branch, and --commit")
+		}
+		request.kind, request.ref = kind, cmd.String(kind)
+	}
+	for flag, values := range map[string]*map[string]string{"script": &request.scripts, "tool": &request.tools, "signer": &request.signers} {
+		for _, pair := range cmd.StringSlice(flag) {
+			name, value, found := strings.Cut(pair, "=")
+			if _, repeated := (*values)[name]; !found || name == "" || value == "" || repeated {
+				return request, fmt.Errorf("--%s %q must be NAME=VALUE with a name used once", flag, pair)
+			}
+			if *values == nil {
+				*values = map[string]string{}
+			}
+			(*values)[name] = value
+		}
+	}
+	return request, nil
 }
 
 // Only shell requests opt into urfave's trailing marker protocol. In a

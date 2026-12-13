@@ -26,6 +26,15 @@ var (
 	commitPattern = regexp.MustCompile(`^[0-9A-Fa-f]{40}$`)
 )
 
+// EntryError reports an invalid declaration by its position in the list.
+type EntryError struct {
+	Index int
+	Err   error
+}
+
+func (e *EntryError) Error() string { return fmt.Sprintf("plugins.lua entry %d: %v", e.Index, e.Err) }
+func (e *EntryError) Unwrap() error { return e.Err }
+
 // ValidSource accepts GitHub repository slugs suitable for both storage and HTTPS URLs.
 func ValidSource(source string) bool {
 	if !sourcePattern.MatchString(source) {
@@ -88,11 +97,11 @@ func Parse(ctx context.Context, contents []byte) ([]Plugin, error) {
 		}
 		plugin, err := parseEntry(entry)
 		if err != nil {
-			return nil, fmt.Errorf("plugins.lua entry %d: %w", i, err)
+			return nil, &EntryError{Index: i, Err: err}
 		}
 		sourceKey := strings.ToLower(plugin.Source)
 		if seen[sourceKey] {
-			return nil, fmt.Errorf("plugins.lua entry %d: duplicate source %s", i, plugin.Source)
+			return nil, &EntryError{Index: i, Err: fmt.Errorf("duplicate source %s", plugin.Source)}
 		}
 		seen[sourceKey] = true
 		plugins = append(plugins, plugin)

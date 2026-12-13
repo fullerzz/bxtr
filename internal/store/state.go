@@ -574,3 +574,13 @@ func (s Store) FinishActivation() error {
 	}
 	return s.setGenerationLink("previous", "")
 }
+
+// WriteFile atomically replaces the file that path names. Like the lock, a
+// symlinked path keeps its link and changes the file it resolves to.
+func WriteFile(path string, data []byte) error {
+	dest, err := lockDestination(path)
+	if err != nil {
+		return err
+	}
+	return writeIfChanged(dest, data, 0o644)
+}

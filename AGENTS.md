@@ -4,8 +4,11 @@
 
 Baxter (`bxtr`) is a Go CLI for managing Rex plugins from public GitHub repositories. Start in `main.go` to trace a command from argument parsing through installation or execution.
 
-- `internal/plugins/` reads Lua declarations, generates the Rex loader, and validates candidate configurations.
-- `internal/store/` resolves Git revisions, verifies cached checkouts, and manages the portable lockfile, activation, and recovery.
+`cli.go` declares the commands. `commands.go` implements `add`, `remove`, `update`, and `self-update`, and `doctor.go` implements `doctor`. `main.go` holds the activation pipeline they share.
+
+- `internal/plugins/` reads Lua declarations, edits the text of `plugins.lua`, generates the Rex loader, and validates candidate configurations.
+- `internal/store/` resolves Git revisions, lists remote branches and tags, verifies cached checkouts, and manages the portable lockfile, activation, and recovery.
+- `internal/selfupdate/` downloads a Baxter release, checks it against its checksums, and replaces the executable.
 - `internal/executable/` resolves plugin executables through mise, handles explicit tool installation, and verifies GitHub artifact attestations for declared signers.
 - `.github/workflows/release.yml` builds, attests, and publishes Baxter's own release archives. `.github/scripts/test-release-ref.sh` guards it.
 

@@ -1,5 +1,8 @@
 # Troubleshoot an installation
 
+Start with [`bxtr doctor`](commands.md#bxtr-doctor). It checks the configuration, the installed files, and the running server.
+Each `fail` and `warn` line names the command that fixes it. The sections below cover the errors that other commands print.
+
 ## Leaf already has a registration
 
 1. Run `leaf rex uninstall` to remove Leaf's managed block.
@@ -33,6 +36,23 @@ Check the server before you change the plugin list.
 5. Run `bxtr sync --reload` again.
 
 Look for `Confirmed the new Baxter generation in the running Rex server.`
+
+## Baxter cannot edit the plugin list
+
+`the plugin list needs a manual edit` means that `plugins.lua` does not end with a literal `return { ... }` table, or that the entry computes a value.
+
+1. Make the change that the message names in `plugins.lua`.
+2. Run `bxtr sync`.
+
+See [Lists that Baxter cannot edit](commands.md#lists-that-baxter-cannot-edit).
+
+## Baxter cannot update itself
+
+| Message | Action |
+| --- | --- |
+| `no published release that is visible without credentials` | Set `GH_TOKEN` or `GITHUB_TOKEN` to a token that can read the repository. With the GitHub CLI, run `GH_TOKEN=$(gh auth token) bxtr self-update`. |
+| `failed provenance verification` | Do not install the release. [Verify it by hand](download.md) or report it. |
+| `cannot replace` | Baxter cannot write to the directory of the executable. Run the command as a user who can, or [install the release by hand](download.md). |
 
 ## No active script
 
