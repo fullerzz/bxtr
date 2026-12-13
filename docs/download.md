@@ -66,6 +66,18 @@ bxtr --version
 `bxtr --version` prints the release you installed.
 Then continue with [Install Leaf with Baxter](index.md#2-declare-leaf).
 
+## Update an installed release
+
+```sh
+bxtr self-update
+```
+
+[`bxtr self-update`](commands.md#bxtr-self-update) downloads the latest release for your OS and CPU and replaces the running executable.
+It makes the same checks as the commands above: the archive against `checksums.txt`, and the executable against the Release workflow's provenance at the release tag.
+Run `bxtr self-update --check` to see whether a newer release exists.
+
+For a checksum-only release, which attaches no bundle, Baxter prints a warning and installs on the checksum. For a private repository, set `GH_TOKEN` or `GITHUB_TOKEN` first.
+
 ## Verify with the attestation bundle
 
 Each release also attaches `bxtr_<version>.sigstore.json`, the signed attestation bundle.

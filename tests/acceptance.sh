@@ -98,6 +98,27 @@ test -n "$(ls -A "$checkout")"
 "$bxtr" clean
 test -z "$(ls -A "$checkout")"
 mise which leaf --tool=github:DeepanshuMishraa/leaf@0.21.0
+# Manage the list from the command line. The fixture has no release tag, so
+# add declares its default branch.
+"$bxtr" add bxtr-tests/fixture --script echo=echo.lua --reload
+grep 'branch = "main"' "$list"
+"$bxtr" run bxtr-tests/fixture echo | grep updated
+"$bxtr" add DeepanshuMishraa/leaf --tag v0.21.0 --tool leaf=github:DeepanshuMishraa/leaf@0.21.0 --reload
+grep 'module = "lua/leaf/init.lua"' "$list"
+"$bxtr" update --check > check
+grep 'bxtr-tests/fixture: up to date' check
+grep 'DeepanshuMishraa/leaf: .* is available (declared: v0.21.0)' check
+"$bxtr" doctor > doctor || { cat doctor; exit 1; }
+grep 'the running Rex server loaded the active generation' doctor
+grep 'No problems found, 0 warning(s).' doctor
+"$bxtr" remove DeepanshuMishraa/leaf
+"$bxtr" remove bxtr-tests/fixture --reload
+cmp "$list" - <<'LUA'
+return {
+}
+LUA
+test -z "$(ls -A "$checkout")"
+test -z "$(ls -A "$XDG_DATA_HOME/bxtr/checkouts/bxtr-tests/fixture")"
 confirmed=$(readlink "$XDG_DATA_HOME/bxtr/live")
 cp "$REX_CONFIG" other.lua
 for attempt in 1 2; do

@@ -50,7 +50,7 @@ func TestShellCompletion(t *testing.T) {
 			t.Fatalf("help %q: %v, %s", args, err, out)
 		}
 	}
-	for _, name := range []string{"sync", "update", "run", "tools", "completion"} {
+	for _, name := range []string{"add", "remove", "sync", "update", "run", "tools", "doctor", "self-update", "completion"} {
 		if !slices.Contains(complete(t), name) {
 			t.Errorf("missing command %s", name)
 		}
@@ -90,6 +90,12 @@ func TestCompletionCandidates(t *testing.T) {
 		{"update --reload", "Org/Module Org/Tool"},
 		{"update Org/Module --re", "--reload"},
 		{"update Org/Module", ""},
+		{"update --", "--check --latest --reload --help"},
+		{"remove", "Org/Module Org/Tool"},
+		{"remove Org/Module --re", "--reload"},
+		{"add --s", "--script --signer"},
+		{"add owner/repo", ""},
+		{"self-update --", "--check --help"},
 		{"run", "org/active"},
 		{"run Org/Active", "a z"},
 		{"run org/unknown", ""},
@@ -110,7 +116,7 @@ func TestCompletionWithoutInstallation(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("XDG_DATA_HOME", dir)
-	for _, args := range [][]string{{"clean"}, {"update"}, {"tools", "install"}, {"run", "owner/repo", "echo"}, {"run", "owner/repo", "echo", "--", "--generate-shell-completion"}} {
+	for _, args := range [][]string{{"clean"}, {"update"}, {"remove"}, {"add"}, {"doctor"}, {"tools", "install"}, {"run", "owner/repo", "echo"}, {"run", "owner/repo", "echo", "--", "--generate-shell-completion"}} {
 		if got := complete(t, args...); len(got) != 0 {
 			t.Errorf("%q returned %q", args, got)
 		}
@@ -128,6 +134,10 @@ func TestInvalidCommandArguments(t *testing.T) {
 		"unknown", "init extra", "entry", "clean extra", "tools", "tools install a b",
 		"run owner/repo", "sync owner/repo", "update a b", "update --reload --reload",
 		"--version clean", "completion other", "completion bash extra",
+		"add", "add a b", "add not-a-repository", "add owner/repo --tag v1 --branch main", "add owner/repo --tag v1 --tag v2",
+		"add owner/repo --script echo", "add owner/repo --tool =spec", "add owner/repo --tool a=b --tool a=c",
+		"remove", "remove a b", "update --check --latest", "update --check --reload",
+		"doctor extra", "self-update extra", "self-update --check --check",
 	} {
 		if out, err := runCLI(t, strings.Fields(input)...); err == nil || out != "" {
 			t.Errorf("%q: got %q, %v", input, out, err)

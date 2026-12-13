@@ -27,6 +27,8 @@ return {
 | Goal | Guide |
 | --- | --- |
 | Add, update, or remove a plugin | [Manage plugins](docs/manage.md) |
+| Check an installation | [`bxtr doctor`](docs/commands.md#bxtr-doctor) |
+| Update Baxter | [`bxtr self-update`](docs/commands.md#bxtr-self-update) |
 | Enable Tab completion | [Set up shell completions](docs/commands.md#bxtr-completion) |
 | Install a signed Baxter build | [Download a Baxter release](docs/download.md) |
 | Require a signed release | [Verify a release binary](docs/attestations.md) |
