@@ -2,7 +2,7 @@
 name = "bxtr-docs"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["zensical==0.1.1"]
+dependencies = ["zensical==0.1.6"]
 
 [tool.uv]
 exclude-newer = "1 day"
