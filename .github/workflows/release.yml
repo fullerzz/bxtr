@@ -12,10 +12,16 @@ on:
 permissions:
   contents: read
 
+# One run per tag: a rerun waits for a running release instead of cancelling it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   test:
     name: Test before release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
@@ -95,6 +101,7 @@ jobs:
     name: Build release assets
     needs: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       attestations: write
       contents: read
@@ -290,6 +297,7 @@ jobs:
     name: Publish GitHub release
     needs: release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: write
