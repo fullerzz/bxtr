@@ -5,6 +5,11 @@ build:
     mkdir -p bin
     go build -o bin/bxtr .
 
+# Build and install bxtr in ~/.local/bin
+install: build
+    mkdir -p "$HOME/.local/bin"
+    install -m 755 bin/bxtr "$HOME/.local/bin/bxtr"
+
 fmt:
     mise exec -- golangci-lint fmt ./...
 
