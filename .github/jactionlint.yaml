@@ -1,0 +1,4 @@
+# Findings recorded in jactionlint-baseline.json predate this linter. New
+# findings fail the check. Regenerate the baseline with
+# `just lint-actions --baseline-write` after fixing recorded findings.
+baseline: auto
