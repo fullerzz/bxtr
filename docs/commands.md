@@ -50,6 +50,13 @@ With `--reload`, Baxter activates the files on disk before it asks Rex to reload
 
 Flags cannot carry Lua code. To pass options to the module, add a [`setup` function](plugins.md#modules-and-scripts) to the entry and run `bxtr sync`.
 
+## bxtr list
+
+`bxtr list` is available in source builds after v0.2.0.
+
+Prints one `OWNER/REPO` per line in [declaration order](plugins.md), including plugins you haven't synced yet.
+A missing `plugins.lua` or an empty list produces no output. Use [`bxtr doctor`](#bxtr-doctor) to check the installation.
+
 ## bxtr remove
 
 ```text

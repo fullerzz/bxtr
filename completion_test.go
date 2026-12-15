@@ -50,7 +50,7 @@ func TestShellCompletion(t *testing.T) {
 			t.Fatalf("help %q: %v, %s", args, err, out)
 		}
 	}
-	for _, name := range []string{"add", "remove", "sync", "update", "run", "tools", "doctor", "self-update", "completion"} {
+	for _, name := range []string{"list", "add", "remove", "sync", "update", "run", "tools", "doctor", "self-update", "completion"} {
 		if !slices.Contains(complete(t), name) {
 			t.Errorf("missing command %s", name)
 		}

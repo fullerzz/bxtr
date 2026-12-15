@@ -22,6 +22,22 @@ const (
 	releaseSigner     = releaseRepository + "/.github/workflows/release.yml"
 )
 
+func (a app) listPlugins(ctx context.Context) error {
+	_, ps, err := a.readList(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if _, err := fmt.Fprintln(a.out, p.Source); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // addition describes the declaration that bxtr add writes. An empty kind
 // selects the newest release, and an empty module with no scripts selects
 // the module the repository keeps in a conventional place.
