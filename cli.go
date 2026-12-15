@@ -92,6 +92,13 @@ func rootCommand() *cli.Command {
 				}),
 			},
 			{
+				Name: "list", Usage: "List plugins in plugins.lua order",
+				HideHelpCommand: true,
+				Action: withApp(0, 0, func(ctx context.Context, _ *cli.Command, a app) error {
+					return a.listPlugins(ctx)
+				}),
+			},
+			{
 				Name: "remove", Usage: "Delete a plugin's declaration and uninstall it", ArgsUsage: "OWNER/REPO",
 				HideHelpCommand: true, Flags: reloadFlags(),
 				ShellComplete: completePlugins,
