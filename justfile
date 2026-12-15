@@ -14,7 +14,7 @@ fmt-check:
 lint:
     mise exec -- golangci-lint run ./...
 
-# Lint GitHub Actions workflows; findings in .github/jactionlint-baseline.json are hidden
+# Lint GitHub Actions workflows
 lint-actions *args:
     mise exec -- jactionlint {{ args }}
 
