@@ -1,0 +1,133 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": ".github/workflows/docs.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "7cb50cf752fb32f7",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run is started while one is running (job \"deploy\" uses the environment \"github-pages\"). add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: false\", so that a new run waits for the running release or deployment to finish instead of cancelling it. a newer run that is waiting replaces an older one that is waiting, so add \"queue: max\" when no release may be skipped"
+    },
+    {
+      "file": ".github/workflows/docs.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "79654f519f51860e",
+      "context": "c67d416bd2037202",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/docs.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "9b17d853c1402625",
+      "context": "a2319cf5fc254e1e",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/gitleaks.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "c41f0955d93b4ce5",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run supersedes the older ones. add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: true\". use a group per pull request such as \"${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\", so that a new push cancels only the older runs of the same pull request and not the runs of the others"
+    },
+    {
+      "file": ".github/workflows/gitleaks.yml",
+      "rule": "duplicate-triggers",
+      "fingerprint": "62e2958b8d488f96",
+      "context": "dd9d4536912005f8",
+      "occurrence": 0,
+      "message": "\"push\" has no branch filter and \"pull_request\" is used too, so a commit pushed to a branch of this repository that has a pull request runs the workflow twice. limit \"push\" to the branches that need it, for example the default branch"
+    },
+    {
+      "file": ".github/workflows/gitleaks.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "bdc0b8c57a1f8942",
+      "context": "81e5a2cd839214cd",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/lint.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "c41f0955d93b4ce5",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run supersedes the older ones. add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: true\". use a group per pull request such as \"${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\", so that a new push cancels only the older runs of the same pull request and not the runs of the others"
+    },
+    {
+      "file": ".github/workflows/lint.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "63fca93f253bcf40",
+      "context": "11263bccd9d6dfbc",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/pullfrog.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "72038e475db01cd7",
+      "context": "526a044b8c50db99",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/pullfrog.yml",
+      "rule": "unpinned-uses",
+      "fingerprint": "45b4f2698e770a9a",
+      "context": "7172e324653b288e",
+      "occurrence": 0,
+      "message": "action \"pullfrog/pullfrog@v0\" must be pinned to a full-length commit SHA like \"{owner}/{repo}@{sha}\" because the \"unpinned-uses\" rule is enabled"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "312ac635e9911383",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run is started while one is running (it runs for pushed tags). add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: false\", so that a new run waits for the running release or deployment to finish instead of cancelling it. a newer run that is waiting replaces an older one that is waiting, so add \"queue: max\" when no release may be skipped"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "7f915da24540610a",
+      "context": "2fcd66cb1402c448",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "71caf4839f9d61fd",
+      "context": "76fd9b3924267e58",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "6ce2beb34f373a4b",
+      "context": "77b112513fd382c9",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    },
+    {
+      "file": ".github/workflows/test.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "c41f0955d93b4ce5",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run supersedes the older ones. add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: true\". use a group per pull request such as \"${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\", so that a new push cancels only the older runs of the same pull request and not the runs of the others"
+    },
+    {
+      "file": ".github/workflows/test.yml",
+      "rule": "missing-timeout",
+      "fingerprint": "7f915da24540610a",
+      "context": "2fcd66cb1402c448",
+      "occurrence": 0,
+      "message": "\"timeout-minutes\" is not set at this job. Set it to avoid wasting runner minutes when the job hangs. Set \"default-minutes\" in the \"missing-timeout\" rule options of the configuration to turn on the --fix fix"
+    }
+  ]
+}

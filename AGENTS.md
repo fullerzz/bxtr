@@ -20,7 +20,7 @@ Run `mise install` to provision the pinned tools. With mise active, use these re
 
 - `just build` produces `bin/bxtr`. Run `./bin/bxtr --help` to inspect the CLI.
 - `just fmt` applies gofmt and goimports. `just fmt-check` reports formatting differences.
-- `just check` checks formatting, runs golangci-lint, race-enabled tests, and the release workflow test, then builds the binary. Without shell activation, use `mise exec -- just check`.
+- `just check` checks formatting, runs golangci-lint and jactionlint, race-enabled tests, and the release workflow test, then builds the binary. Without shell activation, use `mise exec -- just check`.
 
 ## Style and Testing
 

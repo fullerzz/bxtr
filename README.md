@@ -46,7 +46,7 @@ Run `mise install` to install the pinned development tools.
 
 | Command | Result |
 | --- | --- |
-| `mise exec -- just check` | Checks formatting, runs the linter, race tests, and release workflow test, and builds `bin/bxtr`. |
+| `mise exec -- just check` | Checks formatting, runs golangci-lint and jactionlint, race tests, and release workflow test, and builds `bin/bxtr`. |
 | `just fmt` | Formats the Go source files. |
 | `just acceptance` | Tests Leaf on a disposable server. Requires Rex on `PATH`. |
 | `mise exec -- prek install` | Enables the Git hooks. |

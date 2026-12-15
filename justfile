@@ -14,6 +14,10 @@ fmt-check:
 lint:
     mise exec -- golangci-lint run ./...
 
+# Lint GitHub Actions workflows; findings in .github/jactionlint-baseline.json are hidden
+lint-actions *args:
+    mise exec -- jactionlint {{ args }}
+
 test:
     mise exec -- gotestsum --format-icons=octicons --format=pkgname -- -race ./...
 
@@ -21,7 +25,7 @@ test:
 test-release-ref:
     bash .github/scripts/test-release-ref.sh
 
-check: fmt-check lint test test-release-ref build
+check: fmt-check lint lint-actions test test-release-ref build
 
 acceptance: build
     tests/acceptance.sh ./bin/bxtr
