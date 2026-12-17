@@ -188,8 +188,9 @@ A matching checksum shows that the archive downloaded intact. It doesn't show wh
 Baxter stops if verification fails or if the release includes a bundle but the executable lacks provenance.
 
 `--check` prints whether a newer release exists and changes nothing.
-Set `GH_TOKEN` or `GITHUB_TOKEN` to read a private repository or to raise the GitHub rate limit.
+Set `GH_TOKEN` or `GITHUB_TOKEN` to raise the GitHub rate limit.
 If you installed Baxter with a package manager, update it there instead.
+Baxter doesn't replace an executable that [mise installed](download.md#install-with-mise). It prints the `mise upgrade` command to run instead.
 
 ## bxtr completion
 

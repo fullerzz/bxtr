@@ -374,6 +374,35 @@ type selfUpdater struct {
 	verify   func(ctx context.Context, digest, version string) error
 	// target is the executable to replace, and current is its version.
 	target, current string
+	// mise reports that mise installed target, so mise updates it.
+	mise bool
+}
+
+// miseUpgrade is the command that updates a Baxter that mise installed.
+const miseUpgrade = "mise upgrade github:" + releaseRepository
+
+// miseInstalled reports whether target, a path with its symbolic links
+// resolved, is in the directory where mise installs tools. mise records the
+// version of each tool there, so replacing the file leaves that record wrong.
+func miseInstalled(target string) bool {
+	data := os.Getenv("MISE_DATA_DIR")
+	if data == "" {
+		base := os.Getenv("XDG_DATA_HOME")
+		if base == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return false
+			}
+			base = filepath.Join(home, ".local", "share")
+		}
+		data = filepath.Join(base, "mise")
+	}
+	installs := filepath.Join(data, "installs")
+	if resolved, err := filepath.EvalSymlinks(installs); err == nil {
+		installs = resolved
+	}
+	inside, err := filepath.Rel(installs, target)
+	return err == nil && filepath.IsLocal(inside)
 }
 
 // ownRelease selects Baxter's releases and this executable.
@@ -391,14 +420,15 @@ func (a app) ownRelease() (selfUpdater, error) {
 	}
 	return selfUpdater{
 		releases: selfupdate.Updater{Repository: releaseRepository}, verify: verify,
-		target: target, current: buildVersion(),
+		target: target, current: buildVersion(), mise: miseInstalled(target),
 	}, nil
 }
 
 // selfUpdate replaces the executable with the latest release build. A release
 // that attaches no attestation bundle, as a private repository publishes, is
 // installed on its checksum with a warning. A release that attaches one must
-// verify, and so must any executable that has an attestation.
+// verify, and so must any executable that has an attestation. An executable
+// that mise installed is left for mise to update.
 func (a app) selfUpdate(ctx context.Context, u selfUpdater, check bool) error {
 	latest, err := u.releases.Latest(ctx)
 	if err != nil {
@@ -409,8 +439,15 @@ func (a app) selfUpdate(ctx context.Context, u selfUpdater, check bool) error {
 		return nil
 	}
 	if check {
-		a.printf("bxtr %s is available (installed: %s). Run bxtr self-update to install it.\n", latest.Version, u.current)
+		install := "bxtr self-update"
+		if u.mise {
+			install = miseUpgrade
+		}
+		a.printf("bxtr %s is available (installed: %s). Run %s to install it.\n", latest.Version, u.current, install)
 		return nil
+	}
+	if u.mise {
+		return fmt.Errorf("mise installed %s; run %s to install bxtr %s", u.target, miseUpgrade, latest.Version)
 	}
 	staged, digest, err := u.releases.Download(ctx, latest, u.target)
 	if err != nil {

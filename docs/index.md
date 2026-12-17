@@ -1,26 +1,22 @@
 # Install Leaf with Baxter
 
-You'll build Baxter, install the Leaf plugin, and confirm that your running Rex server loaded it.
+You'll install Baxter, install the Leaf plugin, and confirm that your running Rex server loaded it.
 
-Use macOS or Linux with Git, Go 1.27 or later, mise, and a running Rex server.
+Use macOS or Linux with Git, mise, and a running Rex server.
 This tutorial assumes you have no `plugins.lua` yet. If you already use Baxter, [add Leaf to your list](manage.md#add-a-plugin).
 
-## 1. Build Baxter
-
-You need read access to [the Baxter repository](https://github.com/fullerzz/bxtr).
-If it is private, authenticate Git with a GitHub account that has access before cloning.
+## 1. Install Baxter
 
 ```sh
-git clone https://github.com/fullerzz/bxtr.git
-cd bxtr
-mkdir -p "$HOME/.local/bin"
-go build -o "$HOME/.local/bin/bxtr" .
-export PATH="$HOME/.local/bin:$PATH"
+mise use -g github:fullerzz/bxtr
 bxtr --help
 ```
 
+mise downloads the latest [release](download.md) for your OS and CPU and puts `bxtr` on your `PATH`.
 The command list starts with `init` and `entry`. You can also [enable Tab completion](commands.md#bxtr-completion).
-Keep `~/.local/bin` on your `PATH` for future sessions.
+
+If your shell can't find `bxtr`, [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise) in it.
+To install without mise, [download a release](download.md#install-a-signed-release) or [build from source](download.md#build-from-source).
 
 ## 2. Declare Leaf
 
