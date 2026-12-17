@@ -13,21 +13,21 @@ helper="$repo_root/.github/scripts/checkout-release-ref.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'bash .github/scripts/checkout-release-ref.sh "$RELEASE_REF" refs/remotes/origin/main' "$workflow"; then
-  echo 'release workflow must resolve the explicit tag ref through checkout-release-ref.sh' >&2
-  exit 1
-fi
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'if [ "$remote_commit" != "$EXPECTED_COMMIT" ]; then' "$workflow"; then
-  echo 'publish must reject a tag that moved after build verification' >&2
-  exit 1
-fi
-# shellcheck disable=SC2016 # Match the workflow's literal GitHub expression.
-if ! grep -Fq 'GH_REPO: ${{ github.repository }}' "$workflow"; then
-  echo 'publish must provide repository context to gh release commands' >&2
-  exit 1
-fi
+# Quoted here-documents keep workflow expressions and shell variables literal.
+require_fragments() {
+  local fragment
+  while IFS= read -r fragment; do
+    if ! grep -Fq -- "$fragment" "$1"; then
+      printf 'Missing in %s: %s\n' "$1" "$fragment" >&2
+      exit 1
+    fi
+  done
+}
+
+require_fragments "$workflow" <<'EXPECTED'
+bash .github/scripts/checkout-release-ref.sh "$RELEASE_REF" refs/remotes/origin/main
+GH_REPO: ${{ github.repository }}
+EXPECTED
 
 # The tag is the only version source: vMAJOR.MINOR.PATCH with an optional
 # -PRERELEASE suffix.
@@ -56,17 +56,12 @@ if grep -Fq '[skip ci]' "$repo_root/justfile" "$repo_root/.github/workflows/chan
   echo 'changelog commits must not skip CI' >&2
   exit 1
 fi
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'bash .github/scripts/checkout-release-ref.sh "$EVENT_REF" refs/remotes/origin/main' \
-  "$repo_root/.github/workflows/changelog.yml"; then
-  echo 'the Changelog workflow must only run for a tag on main' >&2
-  exit 1
-fi
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'if [[ ! "$tag" =~ $version_re ]]; then' "$workflow"; then
-  echo "release workflow must reject tags that don't match version_re" >&2
-  exit 1
-fi
+require_fragments "$repo_root/.github/workflows/changelog.yml" <<'EXPECTED'
+bash .github/scripts/checkout-release-ref.sh "$EVENT_REF" refs/remotes/origin/main
+EXPECTED
+require_fragments "$workflow" <<'EXPECTED'
+if [[ ! "$tag" =~ $version_re ]]; then
+EXPECTED
 for good_tag in v0.1.0 v1.2.3 v10.20.30 v1.2.3-rc.1 v1.2.3-alpha-2 v0.1.0-dryrun; do
   if [[ ! "$good_tag" =~ $version_re ]]; then
     echo "version_re must accept $good_tag" >&2
@@ -81,63 +76,52 @@ for bad_tag in 0.1.0 v1 v1.2 v1.2.3.4 v01.2.3 v1.02.3 v1.2.3- v1.2.3-rc..1 v1.2.
   fi
 done
 
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'name="bxtr_${version}_${goos}_${goarch}"' "$workflow" ||
-  ! grep -Fq 'out="dist/work/${name}/bin/bxtr"' "$workflow"; then
-  echo 'release archives must be named bxtr_VERSION_GOOS_GOARCH and hold bin/bxtr' >&2
-  exit 1
-fi
+require_fragments "$workflow" <<'EXPECTED'
+name="bxtr_${version}_${goos}_${goarch}"
+out="dist/work/${name}/bin/bxtr"
+EXPECTED
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   if ! grep -Fxq "            $target" "$workflow"; then
     echo "release workflow must build $target" >&2
     exit 1
   fi
 done
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'cat dist/release/checksums.txt' "$workflow" ||
-  ! grep -Fq '(cd dist/work && sha256sum -- */bin/bxtr)' "$workflow" ||
-  ! grep -Fq 'grep -Fxq "${archive_digest}  ${smoke_name}.tar.gz"' "$workflow" ||
-  ! grep -Fq 'grep -Fxq "${binary_digest}  ${smoke_name}/bin/bxtr"' "$workflow" ||
-  ! grep -Fq 'subject-checksums: dist/work/attestation-subjects.txt' "$workflow"; then
-  echo 'release attestation must cover the packaged binaries as well as the archives' >&2
-  exit 1
-fi
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'cp README.md LICENSE "dist/work/${name}/"' "$workflow" ||
-  ! grep -Fq 'test -f "$packaged/LICENSE"' "$workflow" ||
-  [ ! -f "$repo_root/LICENSE" ]; then
-  echo 'release archives must include README.md and LICENSE' >&2
-  exit 1
-fi
+require_fragments "$workflow" <<'EXPECTED'
+cat dist/release/checksums.txt
+(cd dist/work && sha256sum -- */bin/bxtr)
+grep -Fxq "${archive_digest}  ${smoke_name}.tar.gz"
+grep -Fxq "${binary_digest}  ${smoke_name}/bin/bxtr"
+subject-checksums: dist/work/attestation-subjects.txt
+cp README.md LICENSE "dist/work/${name}/"
+test -f "$packaged/LICENSE"
+EXPECTED
+test -f "$repo_root/LICENSE"
 # The version reaches the binary only through -ldflags -X, and the smoke test
 # checks that the packaged binary reports it.
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq -- '-ldflags "-s -w -X main.version=${version}"' "$workflow" ||
-  ! grep -Fq 'test "$("$binary" --version)" = "bxtr ${version}"' "$workflow"; then
-  echo 'release builds must inject the tag version into main.version and check it' >&2
-  exit 1
-fi
+require_fragments "$workflow" <<'EXPECTED'
+-ldflags "-s -w -X main.version=${version}"
+test "$("$binary" --version)" = "bxtr ${version}"
+EXPECTED
 (cd "$repo_root" && CGO_ENABLED=0 go build -ldflags "-X main.version=1.2.3" -o "$tmp/bxtr" .)
 if [ "$("$tmp/bxtr" --version)" != 'bxtr 1.2.3' ]; then
   echo 'release build flags must inject the tag version into the binary' >&2
   exit 1
 fi
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'cp "$BUNDLE_PATH" "dist/release/bxtr_${VERSION}.sigstore.json"' "$workflow"; then
-  echo 'release assets must include the attestation bundle' >&2
-  exit 1
-fi
+require_fragments "$workflow" <<'EXPECTED'
+cp "$BUNDLE_PATH" "dist/release/bxtr_${VERSION}.sigstore.json"
+EXPECTED
 if grep -Eq '^[[:space:]]*cache: true' "$workflow"; then
   echo 'release jobs must not restore a tool cache' >&2
   exit 1
 fi
 # The release notes carry the git-cliff changelog for the tag, so GitHub's
 # generated notes would list the pull requests twice.
-# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
-if ! grep -Fq 'git-cliff --current --strip header --output dist/work/CHANGELOG.md' "$workflow" ||
-  ! grep -Fq 'if ! grep -Fq "## ${TAG} " dist/work/CHANGELOG.md; then' "$workflow" ||
-  grep -Fq -- '--generate-notes' "$workflow"; then
-  echo 'release notes must include the git-cliff changelog for the tag in place of generated notes' >&2
+require_fragments "$workflow" <<'EXPECTED'
+git-cliff --current --strip header --output dist/work/CHANGELOG.md
+if ! grep -Fq "## ${TAG} " dist/work/CHANGELOG.md; then
+EXPECTED
+if grep -Fq -- '--generate-notes' "$workflow"; then
+  echo "Generated release notes would duplicate the changelog" >&2
   exit 1
 fi
 
@@ -163,13 +147,12 @@ extract_step 'Generate release notes' >"$tmp/generate-notes.sh"
 install_stubs="$tmp/install-stubs"
 install_log="$tmp/install.log"
 mkdir -p "$install_stubs"
-# shellcheck disable=SC2016 # Write literal shell variables into the stub.
-printf '%s\n' \
-  '#!/usr/bin/env bash' \
-  'name=${0##*/}' \
-  'echo "$name $*" >>"$RELEASE_TEST_LOG"' \
-  'case "$name $*" in "${RELEASE_TEST_FAIL:-none}"*) exit 1 ;; esac' \
-  >"$install_stubs/gh"
+cat >"$install_stubs/gh" <<'STUB'
+#!/usr/bin/env bash
+name=${0##*/}
+echo "$name $*" >>"$RELEASE_TEST_LOG"
+case "$name $*" in "${RELEASE_TEST_FAIL:-none}"*) exit 1 ;; esac
+STUB
 chmod +x "$install_stubs/gh"
 for stub in shasum tar mkdir install; do
   cp "$install_stubs/gh" "$install_stubs/$stub"
@@ -187,12 +170,11 @@ render_install_block() {
     TAG=v1.2.3 VERSION=1.2.3 COMMIT=abc123 GITHUB_REPOSITORY=owner/repo ATTESTED=$1 \
       bash "$tmp/generate-notes.sh"
   )
-  # shellcheck disable=SC2016 # The backticks are Markdown fences, not shell.
-  awk '
+  awk -f - "$tmp/notes/dist/release/RELEASE_NOTES.md" >"$tmp/install-block.sh" <<'AWK'
     /^```bash$/ && !seen { block = 1; seen = 1; next }
     block && /^```$/ { exit }
     block
-  ' "$tmp/notes/dist/release/RELEASE_NOTES.md" >"$tmp/install-block.sh"
+AWK
 }
 
 # run_install_block [COMMAND] runs the block; a stub whose command line starts
@@ -368,23 +350,22 @@ fi
 extract_step 'Publish GitHub release' >"$tmp/publish.sh"
 publish_stubs="$tmp/publish-stubs"
 mkdir -p "$publish_stubs"
-# shellcheck disable=SC2016 # Write literal shell variables into the stub.
-printf '%s\n' \
-  '#!/usr/bin/env bash' \
-  'echo "gh $*" >>"$RELEASE_TEST_LOG"' \
-  'case "$1 $2" in' \
-  '  "api "*) printf "commit\t%s\n" "$RELEASE_TEST_COMMIT" ;;' \
-  '  "release view")' \
-  '    case $RELEASE_TEST_STATE in' \
-  '      missing) exit 1 ;;' \
-  '      draft) echo true ;;' \
-  '      published) echo false ;;' \
-  '    esac ;;' \
-  'esac' \
-  >"$publish_stubs/gh"
+cat >"$publish_stubs/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "gh $*" >>"$RELEASE_TEST_LOG"
+case "$1 $2" in
+  "api "*) printf "commit\t%s\n" "$RELEASE_TEST_COMMIT" ;;
+  "release view")
+    case $RELEASE_TEST_STATE in
+      missing) exit 1 ;;
+      draft) echo true ;;
+      published) echo false ;;
+    esac ;;
+esac
+STUB
 chmod +x "$publish_stubs/gh"
 publish_log="$tmp/publish.log"
-# run_publish STATE runs the publish step against a release in STATE.
+# run_publish STATE [REMOTE_COMMIT] runs the publish step against a release in STATE.
 run_publish() {
   : >"$publish_log"
   rm -rf "$tmp/publish"
@@ -392,10 +373,16 @@ run_publish() {
   (
     cd "$tmp/publish"
     PATH="$publish_stubs:$PATH" RELEASE_TEST_LOG="$publish_log" RELEASE_TEST_STATE=$1 \
-      RELEASE_TEST_COMMIT=abc123 EXPECTED_COMMIT=abc123 TAG=v1.2.3 PRERELEASE=false \
+      RELEASE_TEST_COMMIT=${2:-abc123} EXPECTED_COMMIT=abc123 TAG=v1.2.3 PRERELEASE=false \
       GITHUB_RUN_ID=1 GITHUB_REPOSITORY=owner/repo bash "$tmp/publish.sh"
   )
 }
+if run_publish missing def456 2>"$tmp/moved" ||
+  ! grep -Fq 'tag moved from abc123 to def456' "$tmp/moved" ||
+  grep -q '^gh release create' "$publish_log"; then
+  echo 'publish must reject a tag that moved after build verification' >&2
+  exit 1
+fi
 if ! run_publish missing 2>/dev/null || ! grep -q '^gh release create v1.2.3 ' "$publish_log"; then
   echo 'publish must create a release that does not exist yet' >&2
   exit 1

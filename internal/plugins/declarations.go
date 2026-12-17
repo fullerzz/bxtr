@@ -5,13 +5,13 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
 	"time"
 
 	lua "github.com/yuin/gopher-lua"
 
 	"bxtr/internal/executable"
+	"bxtr/internal/revision"
 )
 
 type Plugin struct {
@@ -21,11 +21,6 @@ type Plugin struct {
 	Signers map[string]string
 }
 
-var (
-	sourcePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$`)
-	commitPattern = regexp.MustCompile(`^[0-9A-Fa-f]{40}$`)
-)
-
 // EntryError reports an invalid declaration by its position in the list.
 type EntryError struct {
 	Index int
@@ -34,15 +29,6 @@ type EntryError struct {
 
 func (e *EntryError) Error() string { return fmt.Sprintf("plugins.lua entry %d: %v", e.Index, e.Err) }
 func (e *EntryError) Unwrap() error { return e.Err }
-
-// ValidSource accepts GitHub repository slugs suitable for both storage and HTTPS URLs.
-func ValidSource(source string) bool {
-	if !sourcePattern.MatchString(source) {
-		return false
-	}
-	_, repo, _ := strings.Cut(source, "/")
-	return repo != "." && repo != ".."
-}
 
 // Parse evaluates the declarations, leaving setup callbacks for Rex.
 func Parse(ctx context.Context, contents []byte) ([]Plugin, error) {
@@ -111,7 +97,7 @@ func Parse(ctx context.Context, contents []byte) ([]Plugin, error) {
 
 func parseEntry(entry *lua.LTable) (plugin Plugin, err error) {
 	source, ok := entry.RawGetString("source").(lua.LString)
-	if !ok || !ValidSource(string(source)) {
+	if !ok || !revision.ValidSource(string(source)) {
 		return plugin, fmt.Errorf("source must be a GitHub OWNER/REPO slug")
 	}
 	plugin.Source = string(source)
@@ -121,13 +107,13 @@ func parseEntry(entry *lua.LTable) (plugin Plugin, err error) {
 		}
 	}()
 
-	for _, kind := range []string{"tag", "branch", "commit"} {
+	for _, kind := range revision.Kinds() {
 		raw := entry.RawGetString(kind)
 		if raw == lua.LNil {
 			continue
 		}
 		ref, ok := raw.(lua.LString)
-		if !ok || strings.TrimSpace(string(ref)) == "" || strings.ContainsAny(string(ref), "\x00\r\n") {
+		if !ok {
 			return plugin, fmt.Errorf("%s must be a nonempty revision string", kind)
 		}
 		if plugin.Kind != "" {
@@ -138,8 +124,8 @@ func parseEntry(entry *lua.LTable) (plugin Plugin, err error) {
 	if plugin.Kind == "" {
 		return plugin, fmt.Errorf("declare exactly one of tag, branch, or commit")
 	}
-	if plugin.Kind == "commit" && !commitPattern.MatchString(plugin.Ref) {
-		return plugin, fmt.Errorf("commit must be a full 40-digit hexadecimal Git commit")
+	if err := revision.Validate(plugin.Kind, plugin.Ref); err != nil {
+		return plugin, err
 	}
 
 	if raw := entry.RawGetString("module"); raw != lua.LNil {

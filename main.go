@@ -202,6 +202,9 @@ func (a app) sync(ctx context.Context, reload bool) error {
 	})
 }
 
+// A nil original means the list did not exist before the edit.
+type listEdit struct{ original []byte }
+
 // candidate is a plugin list to install in place of the active generation.
 type candidate struct {
 	src     []byte
@@ -209,18 +212,13 @@ type candidate struct {
 	// lock holds the pins that unchanged declarations keep. seed adds pins
 	// that the command already resolved for declarations new to the lock.
 	lock, seed []store.Pin
-	// update resolves moving references again, for selected or for all.
-	update   bool
-	selected string
-	// write replaces plugins.lua with src once Rex accepts the candidate.
-	// original holds the bytes to restore, or nil if the file did not exist.
-	write    bool
-	original []byte
-	reload   bool
+	update     *store.Update
+	edit       *listEdit
+	reload     bool
 }
 
 // activate validates a candidate and makes it the active generation. It runs
-// under the store lock. A candidate that fails leaves plugins.lua, the lock,
+// under the store lock. A rejected candidate leaves plugins.lua, the lock,
 // and the active generation as they were. Only the lock and the generation
 // share a journal: a process killed between the two writes leaves the new
 // plugins.lua with the old installation, as a manual edit does, until bxtr sync.
@@ -229,7 +227,7 @@ func (a app) activate(ctx context.Context, c candidate) error {
 	if err != nil {
 		return err
 	}
-	pins, err := a.store.Resolve(ctx, refs, append(slices.Clone(c.lock), c.seed...), c.update, c.selected)
+	pins, err := a.store.Resolve(ctx, refs, append(slices.Clone(c.lock), c.seed...), c.update)
 	if err != nil {
 		return err
 	}
@@ -244,19 +242,17 @@ func (a app) activate(ctx context.Context, c candidate) error {
 	if err := a.stage(ctx, gen, c.src, installed, scripts); err != nil {
 		return errors.Join(err, os.RemoveAll(gen))
 	}
-	if c.write {
+	if c.edit != nil {
 		// Resolving and validating take time. An edit saved meanwhile wins.
-		if !a.listIs(c.original) {
+		if !a.listIs(c.edit.original) {
 			return errors.Join(fmt.Errorf("%s changed while Baxter worked; run the command again", a.list), os.RemoveAll(gen))
 		}
 		if err := store.WriteFile(a.list, c.src); err != nil {
 			return errors.Join(fmt.Errorf("write %s: %w", a.list, err), a.restoreList(c), os.RemoveAll(gen))
 		}
 	}
-	if err = a.store.Activate(gen, pins); err != nil {
-		// Activate can fail after it switched the link, for example while it
-		// removes its journal. The new list then matches the installation.
-		if active, _ := os.Readlink(a.store.ActivePath()); c.write && filepath.Base(active) != filepath.Base(gen) {
+	if committed, err := a.store.Activate(gen, pins); err != nil {
+		if c.edit != nil && !committed {
 			err = errors.Join(err, a.restoreList(c))
 		}
 		return err
@@ -309,8 +305,8 @@ func (a app) restoreList(c candidate) error {
 	if !a.listIs(c.src) {
 		return nil
 	}
-	if c.original != nil {
-		return store.WriteFile(a.list, c.original)
+	if c.edit.original != nil {
+		return store.WriteFile(a.list, c.edit.original)
 	}
 	created, err := filepath.EvalSymlinks(a.list)
 	if err != nil {

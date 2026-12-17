@@ -47,7 +47,11 @@ func TestBranchRestoreAndUpdate(t *testing.T) {
 	ctx := context.Background()
 	pins := func(s Store, ref Ref, old []Pin, update bool) []Pin {
 		t.Helper()
-		resolved, err := s.Resolve(ctx, []Ref{ref}, old, update, "")
+		var refresh *Update
+		if update {
+			refresh = &Update{}
+		}
+		resolved, err := s.Resolve(ctx, []Ref{ref}, old, refresh)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,14 +60,14 @@ func TestBranchRestoreAndUpdate(t *testing.T) {
 	first := Store{Root: filepath.Join(root, "first"), LockPath: filepath.Join(root, "first.lock")}
 	ref := Ref{Source: "owner/repo", Kind: "branch", Value: "main"}
 	original := pins(first, ref, nil, false)
-	if err := first.Activate(makeGeneration(t, first, "first loader"), original); err != nil {
+	if _, err := first.Activate(makeGeneration(t, first, "first loader"), original); err != nil {
 		t.Fatal(err)
 	}
 	lockInfo, err := os.Stat(first.LockPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := first.Activate(makeGeneration(t, first, "unchanged pins"), original); err != nil {
+	if _, err := first.Activate(makeGeneration(t, first, "unchanged pins"), original); err != nil {
 		t.Fatal(err)
 	}
 	nextLockInfo, err := os.Stat(first.LockPath)
@@ -108,7 +112,7 @@ func TestActivationRecoveryAndClean(t *testing.T) {
 	pin := Pin{Ref{Source: "owner/repo", Kind: "branch", Value: "main"}, strings.Repeat("1", 40)}
 	err := s.WithLock(func() error {
 		active := makeGeneration(t, s, "old")
-		if err := s.Activate(active, []Pin{pin}); err != nil {
+		if _, err := s.Activate(active, []Pin{pin}); err != nil {
 			return err
 		}
 		if err := s.FinishActivation(); err != nil {
@@ -153,7 +157,7 @@ func TestActivationRecoveryAndClean(t *testing.T) {
 			t.Fatal("recovery did not finish the new installation")
 		}
 		for _, loader := range []string{"failed reload", "plain sync", "another failed reload"} {
-			if err := s.Activate(makeGeneration(t, s, loader), nil); err != nil {
+			if _, err := s.Activate(makeGeneration(t, s, loader), nil); err != nil {
 				return err
 			}
 		}
@@ -184,10 +188,10 @@ func TestActivationWithoutConfirmedLiveGeneration(t *testing.T) {
 	s := Store{Root: filepath.Join(root, "state"), LockPath: filepath.Join(root, "plugins.lock")}
 	if err := s.WithLock(func() error {
 		first := makeGeneration(t, s, "first")
-		if err := s.Activate(first, nil); err != nil {
+		if _, err := s.Activate(first, nil); err != nil {
 			return err
 		}
-		if err := s.Activate(makeGeneration(t, s, "next"), nil); err != nil {
+		if _, err := s.Activate(makeGeneration(t, s, "next"), nil); err != nil {
 			return err
 		}
 		if err := s.Clean(); err != nil {
@@ -247,7 +251,8 @@ func TestSharedLockRecoversBeforeAnotherStoreWrites(t *testing.T) {
 		if _, err := os.Stat(lockPath); !os.IsNotExist(err) {
 			t.Fatalf("second store saw uncommitted pins from first store: %v", err)
 		}
-		return second.Activate(makeGeneration(t, second, "second"), []Pin{newPin})
+		_, err := second.Activate(makeGeneration(t, second, "second"), []Pin{newPin})
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -319,5 +324,36 @@ func TestCleanupDuringScript(t *testing.T) {
 	}
 	if err := s.WithLock(s.Clean); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLockRejectsInvalidRevisions(t *testing.T) {
+	root := t.TempDir()
+	s := Store{Root: filepath.Join(root, "state"), LockPath: filepath.Join(root, "lock")}
+	for _, ref := range []Ref{
+		{"demo/.git", "branch", "main"},
+		{"demo/repo", "unknown", "main"},
+		{"demo/repo", "branch", " "},
+		{"demo/repo", "tag", "one\ntwo"},
+		{"demo/repo", "commit", "short"},
+		{"demo/repo", "commit", strings.Repeat("2", 40)},
+	} {
+		data, err := json.Marshal(lockfile{Version: 1, Plugins: []Pin{{ref, strings.Repeat("1", 40)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.WithLock(func() error {
+			committed, err := s.Activate(makeGeneration(t, s, "invalid"), []Pin{{ref, strings.Repeat("1", 40)}})
+			if committed || err == nil {
+				t.Errorf("published invalid lock ref %+v", ref)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, s.LockPath, string(data))
+		if _, err := s.ReadLock(); err == nil {
+			t.Errorf("accepted invalid lock ref %+v", ref)
+		}
 	}
 }

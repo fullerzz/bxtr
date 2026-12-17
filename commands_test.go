@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,21 +28,9 @@ import (
 // While the file save names a path, each check appends a line to that path,
 // as a user who saves plugins.lua during a command does.
 // A reload makes it report the generation that is active on disk.
-const fakeRex = `#!/bin/sh
-case "$*" in
-	"--autostart=false config check "*)
-		[ ! -e "$BXTR_TEST_REX/save" ] || echo '-- saved by hand' >> "$(cat "$BXTR_TEST_REX/save")"
-		[ ! -e "$BXTR_TEST_REX/reject" ] || {
-			echo '{"diagnostics":[{"severity":"error","message":"rejected by the fixture"}]}'
-			exit 1
-		} ;;
-	"config reload")
-		printf '{"actions":[{"name":"bxtr_generation","description":"%s via %s"}]}' \
-			"$XDG_DATA_HOME/bxtr/$(readlink "$XDG_DATA_HOME/bxtr/active")" "$REX_CONFIG" > "$BXTR_TEST_REX/actions.json" ;;
-	"--autostart=false actions --json") cat "$BXTR_TEST_REX/actions.json" 2>/dev/null ;;
-	*) exit 64 ;;
-esac
-`
+//
+//go:embed tests/fake-rex.sh
+var fakeRex string
 
 // The mise stand-in installs any exact specification as an empty script.
 const fakeMise = `#!/bin/sh

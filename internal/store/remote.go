@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/mod/semver"
+
+	"bxtr/internal/revision"
 )
 
 // Remote lists the branches and tags that a GitHub repository advertises.
@@ -24,7 +26,7 @@ type Remote struct {
 
 // ListRemote reads the refs of a repository without fetching its objects.
 func ListRemote(ctx context.Context, source string) (Remote, error) {
-	if !validSource(source) {
+	if !revision.ValidSource(source) {
 		return Remote{}, fmt.Errorf("invalid GitHub repository %q (expected OWNER/REPO)", source)
 	}
 	// A neutral directory keeps the configuration of a surrounding repository
@@ -44,7 +46,7 @@ func ListRemote(ctx context.Context, source string) (Remote, error) {
 			remote.Default = branch
 			continue
 		}
-		if !commitPattern.MatchString(value) {
+		if !revision.ValidCommit(value) {
 			continue
 		}
 		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {

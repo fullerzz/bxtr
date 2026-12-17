@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"bxtr/internal/revision"
 )
 
 // Store holds machine-local state and the path of the portable revision lock.
@@ -127,23 +129,33 @@ func readPins(path string) ([]Pin, error) {
 	if lock.Version != 1 || lock.Plugins == nil {
 		return nil, fmt.Errorf("expected a version 1 lock with a plugins array")
 	}
-	seen := make(map[string]bool)
-	for _, pin := range lock.Plugins {
-		if err := validatePin(pin); err != nil {
-			return nil, err
-		}
-		key := strings.ToLower(pin.Source)
-		if seen[key] {
-			return nil, fmt.Errorf("duplicate lock entry %q", pin.Source)
-		}
-		seen[key] = true
+	if err := validatePins(lock.Plugins); err != nil {
+		return nil, err
 	}
 	return lock.Plugins, nil
 }
 
+func validatePins(pins []Pin) error {
+	seen := make(map[string]bool)
+	for _, pin := range pins {
+		if err := validatePin(pin); err != nil {
+			return err
+		}
+		key := strings.ToLower(pin.Source)
+		if seen[key] {
+			return fmt.Errorf("duplicate lock entry %q", pin.Source)
+		}
+		seen[key] = true
+	}
+	return nil
+}
+
 func validatePin(pin Pin) error {
-	if !validSource(pin.Source) || !commitPattern.MatchString(pin.Commit) || pin.Commit != strings.ToLower(pin.Commit) {
+	if !revision.ValidSource(pin.Source) || !revision.ValidCommit(pin.Commit) || pin.Commit != strings.ToLower(pin.Commit) {
 		return fmt.Errorf("invalid lock entry for %q at %q", pin.Source, pin.Commit)
+	}
+	if err := revision.Validate(pin.Kind, pin.Value); err != nil {
+		return fmt.Errorf("invalid lock entry for %q: %w", pin.Source, err)
 	}
 	if pin.Kind == "commit" && !strings.EqualFold(pin.Value, pin.Commit) {
 		return fmt.Errorf("%s: locked commit %s disagrees with declared commit %s", pin.Source, pin.Commit, pin.Value)
@@ -178,61 +190,88 @@ func generationLink(path string) (string, error) {
 	return name, nil
 }
 
-// Activate commits an already validated candidate and the portable lock under WithLock.
-func (s Store) Activate(generation string, pins []Pin) error {
+// Activate commits a validated candidate under WithLock. Once the active link
+// has switched, the caller must keep the new declaration even on a later error.
+func (s Store) Activate(generation string, pins []Pin) (committed bool, err error) {
+	return s.activate(generation, pins, s.activationIO())
+}
+
+// These are the durable operations in publication order. Recovery always
+// uses the real filesystem, including after a failed publication.
+type activationIO struct {
+	write  func(string, []byte, os.FileMode) error
+	rename func(string, string) error
+	sync   func(string) error
+	remove func(string) error
+}
+
+func (s Store) activationIO() activationIO {
+	return activationIO{writeIfChanged, s.renameGenerationLink, syncPath, removeIfPresent}
+}
+
+func (s Store) activate(generation string, pins []Pin, ops activationIO) (bool, error) {
 	name := filepath.Base(generation)
 	if !validGeneration(name) || filepath.Clean(generation) != filepath.Join(s.generations(), name) {
-		return fmt.Errorf("invalid candidate generation %q", generation)
+		return false, fmt.Errorf("invalid candidate generation %q", generation)
 	}
 	if _, err := SafeFile(generation, "loader.lua"); err != nil {
-		return fmt.Errorf("candidate loader: %w", err)
+		return false, fmt.Errorf("candidate loader: %w", err)
+	}
+	if err := validatePins(pins); err != nil {
+		return false, err
 	}
 	data, err := json.MarshalIndent(lockfile{Version: 1, Plugins: append([]Pin{}, pins...)}, "", "  ")
 	if err != nil {
-		return err
+		return false, err
 	}
 	data = append(data, '\n')
 	if err := writeIfChanged(filepath.Join(generation, "pins.json"), data, 0o644); err != nil {
-		return err
+		return false, err
 	}
 	if err := syncGeneration(generation); err != nil {
-		return fmt.Errorf("sync candidate generation: %w", err)
+		return false, fmt.Errorf("sync candidate generation: %w", err)
 	}
 	for _, dir := range []string{s.generations(), s.Root, filepath.Dir(s.Root)} {
 		if err := syncPath(dir); err != nil {
-			return fmt.Errorf("sync generation parent %s: %w", dir, err)
+			return false, fmt.Errorf("sync generation parent %s: %w", dir, err)
 		}
 	}
 	previous, err := generationLink(s.ActivePath())
 	if err != nil {
-		return err
+		return false, err
 	}
 	lockPath, err := lockDestination(s.LockPath)
 	if err != nil {
-		return err
+		return false, err
 	}
 	oldLock, err := os.ReadFile(lockPath) // #nosec G304 -- Read the resolved lock destination to preserve rollback data.
 	if err != nil && !os.IsNotExist(err) {
-		return err
+		return false, err
 	}
 	root, err := filepath.Abs(s.Root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	journal, err := json.Marshal(transaction{
 		Previous: previous, Next: name, LockPath: lockPath, OldLock: oldLock, NewLock: data, Root: root,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	path := sharedJournal(lockPath)
-	if err := writeIfChanged(path, journal, 0o600); err != nil {
-		return err
+	if err := ops.write(path, journal, 0o600); err != nil {
+		return false, err
 	}
-	if err := s.commit(name, lockPath, data); err != nil {
-		return errors.Join(err, recoverShared(lockPath, false))
+	if err := ops.write(lockPath, data, 0o644); err != nil {
+		return false, errors.Join(fmt.Errorf("write lock %s: %w", lockPath, err), recoverShared(lockPath, false))
 	}
-	return removeIfPresent(path)
+	if err := ops.rename("active", name); err != nil {
+		return false, errors.Join(err, recoverShared(lockPath, false))
+	}
+	if err := ops.sync(s.Root); err != nil {
+		return true, errors.Join(err, recoverShared(lockPath, false))
+	}
+	return true, ops.remove(path)
 }
 
 func syncGeneration(path string) error {
@@ -250,13 +289,6 @@ func syncGeneration(path string) error {
 		}
 	}
 	return syncPath(path)
-}
-
-func (s Store) commit(name, lockPath string, data []byte) error {
-	if err := writeIfChanged(lockPath, data, 0o644); err != nil {
-		return fmt.Errorf("write lock %s: %w", lockPath, err)
-	}
-	return s.setGenerationLink("active", name)
 }
 
 func (s Store) recover() error {
@@ -415,12 +447,12 @@ func (s Store) cleanUnused() error {
 			return err
 		}
 		for _, repo := range repos {
-			if !repo.IsDir() || !validSource(owner.Name()+"/"+repo.Name()) {
+			if !repo.IsDir() || !revision.ValidSource(owner.Name()+"/"+repo.Name()) {
 				continue
 			}
 			dir := filepath.Join(root, owner.Name(), repo.Name())
 			if err := removeUnused(dir, func(name string) bool {
-				return commitPattern.MatchString(name) && !keepCheckouts[filepath.Join(dir, name)]
+				return revision.ValidCommit(name) && !keepCheckouts[filepath.Join(dir, name)]
 			}); err != nil {
 				return err
 			}
@@ -453,10 +485,17 @@ func removeUnused(dir string, remove func(string) bool) error {
 }
 
 func (s Store) setGenerationLink(link, name string) error {
-	dest := filepath.Join(s.Root, link)
 	if name == "" {
-		return removeIfPresent(dest)
+		return removeIfPresent(filepath.Join(s.Root, link))
 	}
+	if err := s.renameGenerationLink(link, name); err != nil {
+		return err
+	}
+	return syncPath(s.Root)
+}
+
+func (s Store) renameGenerationLink(link, name string) error {
+	dest := filepath.Join(s.Root, link)
 	stage, err := os.MkdirTemp(s.Root, ".link-")
 	if err != nil {
 		return err
@@ -466,10 +505,7 @@ func (s Store) setGenerationLink(link, name string) error {
 	if err := os.Symlink(filepath.Join("generations", name), temp); err != nil {
 		return err
 	}
-	if err := os.Rename(temp, dest); err != nil {
-		return err
-	}
-	return syncPath(s.Root)
+	return os.Rename(temp, dest)
 }
 
 func lockDestination(path string) (string, error) {

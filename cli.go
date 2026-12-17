@@ -11,7 +11,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"bxtr/internal/plugins"
+	"bxtr/internal/revision"
 )
 
 func rootCommand() *cli.Command {
@@ -61,7 +61,7 @@ func rootCommand() *cli.Command {
 				HideHelpCommand: true,
 				Action: withApp(1, 1, func(_ context.Context, cmd *cli.Command, _ app) error {
 					source := cmd.Args().First()
-					if !plugins.ValidSource(source) {
+					if !revision.ValidSource(source) {
 						return fmt.Errorf("invalid GitHub repository %q", source)
 					}
 					_, err := fmt.Fprintf(cmd.Writer, "  { source = %q, tag = %q, module = %q },\n", source, "REPLACE_WITH_TAG", "init.lua")
@@ -219,10 +219,10 @@ func withApp(minArgs, maxArgs int, action func(context.Context, *cli.Command, ap
 // addRequest reads the declaration that the flags of bxtr add describe.
 func addRequest(cmd *cli.Command) (addition, error) {
 	request := addition{source: cmd.Args().First(), module: cmd.String("module"), reload: cmd.Bool("reload")}
-	if !plugins.ValidSource(request.source) {
+	if !revision.ValidSource(request.source) {
 		return request, fmt.Errorf("invalid GitHub repository %q", request.source)
 	}
-	for _, kind := range []string{"tag", "branch", "commit"} {
+	for _, kind := range revision.Kinds() {
 		if !cmd.IsSet(kind) {
 			continue
 		}

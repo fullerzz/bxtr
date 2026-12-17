@@ -21,7 +21,8 @@ lint:
 
 # Lint shell scripts
 lint-shell:
-    git ls-files -z '*.sh' '*.bash' | xargs -0 mise exec -- shellcheck
+    git ls-files --cached --others --exclude-standard -z '*.sh' '*.bash' | xargs -0 mise exec -- shellcheck
+    @awk '/^[[:space:]]*#[[:space:]]*shellcheck .*disable=.*(2016|all)/ { print FILENAME ":" FNR ": keep SC2016 enabled"; exit 1 }' .github/scripts/test-release-ref.sh
 
 # Lint GitHub Actions workflows
 lint-actions *args:
@@ -106,6 +107,11 @@ release $tag:
         exit 1
     fi
     git push --atomic origin HEAD "refs/tags/$tag"
+
+# Verify the built CLI against an isolated local Git repository
+verify $scenario: build
+    @test "$scenario" = revisions || { echo "Usage: just verify revisions" >&2; exit 2; }
+    env -i PATH="$PATH" bash tests/revisions.sh
 
 acceptance: build
     tests/acceptance.sh ./bin/bxtr

@@ -315,3 +315,12 @@ func TestAttestedReleaseRequiresExactGitHubRelease(t *testing.T) {
 		t.Fatalf("attestedRelease with mise options = %+v, %v", got, err)
 	}
 }
+
+func TestAttestationRejectsInvalidRepository(t *testing.T) {
+	if ValidSigner("demo/.git/.github/workflows/build.yml") {
+		t.Fatal("accepted Git metadata as a signer repository")
+	}
+	if _, err := attestedRelease("github:demo/.git@1.0.0", "demo/repo/.github/workflows/build.yml"); err == nil {
+		t.Fatal("accepted Git metadata as an attested repository")
+	}
+}

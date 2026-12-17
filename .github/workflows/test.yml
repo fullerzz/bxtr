@@ -38,8 +38,15 @@ jobs:
       - name: Test release workflow
         run: just test-release-ref
 
-      - name: Build
-        run: just build
+      - name: Verify plugin revisions offline
+        run: just verify revisions
+
+      - name: Upload revision evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: revisions
+          path: artifacts/revisions/
 
       - name: CLI smoke test
         run: ./bin/bxtr --help
