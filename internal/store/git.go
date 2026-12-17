@@ -9,8 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"bxtr/internal/revision"
 )
 
 // Ref describes the revision declared for a GitHub repository.
@@ -27,30 +28,17 @@ type Pin struct {
 	Commit string `json:"commit"`
 }
 
-var sourcePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+$`)
-var commitPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}$`)
-var metadataPattern = regexp.MustCompile(`(?i)^\.git(?:[ .]*|~[0-9]+)$`)
-
-func validSource(source string) bool {
-	_, repo, _ := strings.Cut(source, "/")
-	return sourcePattern.MatchString(source) && repo != "." && repo != ".." && !metadataPattern.MatchString(repo)
-}
-
 func (ref Ref) validate() error {
-	if !validSource(ref.Source) {
+	if !revision.ValidSource(ref.Source) {
 		return fmt.Errorf("invalid GitHub repository %q (expected OWNER/REPO)", ref.Source)
 	}
-	switch ref.Kind {
-	case "commit":
-		if !commitPattern.MatchString(ref.Value) {
-			return fmt.Errorf("%s: commit must be a full 40-character hash", ref.Source)
-		}
-	case "branch", "tag":
+	if err := revision.Validate(ref.Kind, ref.Value); err != nil {
+		return fmt.Errorf("%s: %w", ref.Source, err)
+	}
+	if ref.Kind != "commit" {
 		if err := exec.Command("git", "check-ref-format", ref.gitRef()).Run(); err != nil { // #nosec G204 -- gitRef prefixes the name with its refs namespace.
 			return fmt.Errorf("%s: invalid %s %q: %w", ref.Source, ref.Kind, ref.Value, err)
 		}
-	default:
-		return fmt.Errorf("%s: invalid revision kind %q", ref.Source, ref.Kind)
 	}
 	return nil
 }
@@ -95,7 +83,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (s Store) fetch(ctx context.Context, ref Ref, revision string) (Pin, error) {
+func (s Store) fetch(ctx context.Context, ref Ref, requested string) (Pin, error) {
 	root := filepath.Join(s.Root, "checkouts")
 	if err := os.MkdirAll(root, 0o755); err != nil { // #nosec G301 -- Preserve checkout parent permissions. Fetch staging uses MkdirTemp.
 		return Pin{}, err
@@ -107,7 +95,7 @@ func (s Store) fetch(ctx context.Context, ref Ref, revision string) (Pin, error)
 	defer func() { _ = os.RemoveAll(stage) }()
 	for _, args := range [][]string{
 		{"init", "--quiet", "--template="},
-		{"-c", "credential.helper=", "-c", "http.extraHeader=", "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--depth=1", "--no-tags", "--", "https://github.com/" + ref.Source + ".git", revision},
+		{"-c", "credential.helper=", "-c", "http.extraHeader=", "-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--depth=1", "--no-tags", "--", "https://github.com/" + ref.Source + ".git", requested},
 	} {
 		if _, err := git(ctx, stage, args...); err != nil {
 			return Pin{}, err
@@ -117,7 +105,7 @@ func (s Store) fetch(ctx context.Context, ref Ref, revision string) (Pin, error)
 	if err != nil {
 		return Pin{}, err
 	}
-	if !commitPattern.MatchString(commit) || (commitPattern.MatchString(revision) && commit != revision) {
+	if !revision.ValidCommit(commit) || (revision.ValidCommit(requested) && commit != requested) {
 		return Pin{}, fmt.Errorf("unexpected resolved commit %q", commit)
 	}
 	pin := Pin{Ref: ref, Commit: commit}
@@ -158,9 +146,12 @@ func disableConversions(repo string) error {
 	return os.WriteFile(filepath.Join(info, "attributes"), []byte(attributes), 0o644) // #nosec G306 -- Git metadata within the checkout, which keeps its staging mode.
 }
 
+// Update refreshes one source, or all moving refs when Source is empty.
+type Update struct{ Source string }
+
 // Resolve snapshots declared refs. A matching lock survives moving branches
 // and tags unless explicitly selected for update.
-func (s Store) Resolve(ctx context.Context, refs []Ref, old []Pin, update bool, selected string) ([]Pin, error) {
+func (s Store) Resolve(ctx context.Context, refs []Ref, old []Pin, update *Update) ([]Pin, error) {
 	seen := make(map[string]bool)
 	for _, ref := range refs {
 		if err := ref.validate(); err != nil {
@@ -172,8 +163,8 @@ func (s Store) Resolve(ctx context.Context, refs []Ref, old []Pin, update bool, 
 		}
 		seen[source] = true
 	}
-	if selected != "" && !seen[strings.ToLower(selected)] {
-		return nil, fmt.Errorf("source %q is not declared", selected)
+	if update != nil && update.Source != "" && !seen[strings.ToLower(update.Source)] {
+		return nil, fmt.Errorf("source %q is not declared", update.Source)
 	}
 	previous := make(map[string]Pin, len(old))
 	for _, pin := range old {
@@ -186,7 +177,7 @@ func (s Store) Resolve(ctx context.Context, refs []Ref, old []Pin, update bool, 
 			continue
 		}
 		prior := previous[strings.ToLower(ref.Source)]
-		explicitUpdate := update && (selected == "" || strings.EqualFold(selected, ref.Source))
+		explicitUpdate := update != nil && (update.Source == "" || strings.EqualFold(update.Source, ref.Source))
 		if !explicitUpdate && prior.Kind == ref.Kind && prior.Value == ref.Value {
 			pins = append(pins, Pin{Ref: ref, Commit: prior.Commit})
 			continue
@@ -258,7 +249,7 @@ func checkWorktree(ctx context.Context, root, commit string) error {
 		}
 		header, path, found := strings.Cut(record, "\t")
 		fields := strings.Fields(header)
-		if !found || len(fields) != 3 || !commitPattern.MatchString(fields[2]) {
+		if !found || len(fields) != 3 || !revision.ValidCommit(fields[2]) {
 			return fmt.Errorf("invalid Git tree record %q", record)
 		}
 		expected[path] = object{fields[0], fields[2]}
@@ -344,7 +335,7 @@ func SafeFile(root, path string) (string, error) {
 		return "", fmt.Errorf("path %q escapes checkout", path)
 	}
 	for _, component := range strings.Split(path, string(filepath.Separator)) {
-		if metadataPattern.MatchString(component) {
+		if revision.IsMetadata(component) {
 			return "", fmt.Errorf("path %q refers to Git metadata", path)
 		}
 	}
@@ -365,7 +356,7 @@ func SafeFile(root, path string) (string, error) {
 		return "", fmt.Errorf("path %q resolves outside checkout", path)
 	}
 	for _, component := range strings.Split(relative, string(filepath.Separator)) {
-		if metadataPattern.MatchString(component) {
+		if revision.IsMetadata(component) {
 			return "", fmt.Errorf("path %q resolves to Git metadata", path)
 		}
 	}

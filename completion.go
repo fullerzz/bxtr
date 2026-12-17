@@ -12,7 +12,7 @@ import (
 
 	"github.com/urfave/cli/v3"
 
-	"bxtr/internal/plugins"
+	"bxtr/internal/revision"
 )
 
 // Pass shell words directly instead of re-evaluating the command line with
@@ -111,7 +111,7 @@ func completeScripts(ctx context.Context, cmd *cli.Command) {
 		}
 	} else {
 		for repo, names := range scripts {
-			if len(names) > 0 && plugins.ValidSource(repo) {
+			if len(names) > 0 && revision.ValidSource(repo) {
 				choices = append(choices, repo)
 			}
 		}

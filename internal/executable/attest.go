@@ -20,6 +20,8 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/root"
 	"github.com/sigstore/sigstore-go/pkg/tuf"
 	"github.com/sigstore/sigstore-go/pkg/verify"
+
+	"bxtr/internal/revision"
 )
 
 const (
@@ -31,8 +33,8 @@ const (
 )
 
 var (
-	signerPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml$`)
-	githubSpecPrefix = regexp.MustCompile(`^github:([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+)(\[[^\]]*\])?@`)
+	signerPattern    = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.ya?ml$`)
+	githubSpecPrefix = regexp.MustCompile(`^github:([^@\[]+)(\[[^\]]*\])?@`)
 )
 
 // ErrNoAttestation reports a repository that publishes no attestation for an
@@ -43,7 +45,8 @@ var ErrNoAttestation = errors.New("the repository publishes no attestation for t
 // ValidSigner accepts a GitHub Actions workflow path, as gh attestation verify
 // takes for --signer-workflow.
 func ValidSigner(signer string) bool {
-	return signerPattern.MatchString(signer)
+	repo, file, ok := strings.Cut(signer, "/.github/workflows/")
+	return ok && revision.ValidSource(repo) && signerPattern.MatchString(file)
 }
 
 // Attestations verifies executables against GitHub artifact attestations and
@@ -149,7 +152,7 @@ func attestedRelease(spec, signer string) (verifiedRecord, error) {
 		return verifiedRecord{}, fmt.Errorf("signer %q must be OWNER/REPO/.github/workflows/FILE.yml", signer)
 	}
 	match := githubSpecPrefix.FindStringSubmatch(spec)
-	if match == nil {
+	if match == nil || !revision.ValidSource(match[1]) {
 		return verifiedRecord{}, fmt.Errorf("attested tool spec %q must use github:OWNER/REPO@exact-version", spec)
 	}
 	version, err := validateSpec("attested", spec)

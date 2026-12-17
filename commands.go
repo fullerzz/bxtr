@@ -110,7 +110,7 @@ func (a app) add(ctx context.Context, request addition) error {
 		}
 		if err := a.activate(ctx, candidate{
 			src: edited, plugins: list, lock: lock, seed: []store.Pin{pin},
-			write: true, original: original, reload: request.reload,
+			edit: &listEdit{original: original}, reload: request.reload,
 		}); err != nil {
 			return err
 		}
@@ -140,7 +140,7 @@ func (a app) describe(ctx context.Context, request addition) (plugins.Plugin, st
 			return plugins.Plugin{}, store.Pin{}, fmt.Errorf("%s has no release tag and reports no default branch; pass --tag, --branch, or --commit", request.source)
 		}
 	}
-	pins, err := a.store.Resolve(ctx, []store.Ref{ref}, nil, false, "")
+	pins, err := a.store.Resolve(ctx, []store.Ref{ref}, nil, nil)
 	if err != nil {
 		return plugins.Plugin{}, store.Pin{}, err
 	}
@@ -209,7 +209,7 @@ func (a app) remove(ctx context.Context, source string, reload bool) error {
 			return err
 		}
 		if err := a.activate(ctx, candidate{
-			src: edited, plugins: list, lock: lock, write: true, original: original, reload: reload,
+			src: edited, plugins: list, lock: lock, edit: &listEdit{original: original}, reload: reload,
 		}); err != nil {
 			return err
 		}
@@ -324,7 +324,7 @@ func (a app) update(ctx context.Context, selected string, latest, reload bool) e
 		if err != nil {
 			return err
 		}
-		next := candidate{src: src, plugins: list, lock: lock, update: true, selected: selected, reload: reload}
+		next := candidate{src: src, plugins: list, lock: lock, update: &store.Update{Source: selected}, reload: reload}
 		var notices []string
 		for _, p := range chosen {
 			if p.Kind != "tag" {
@@ -345,7 +345,7 @@ func (a app) update(ctx context.Context, selected string, latest, reload bool) e
 			if next.src, next.plugins, err = plugins.Retag(ctx, next.src, p.Source, tag); err != nil {
 				return a.editError(err, fmt.Sprintf("set the tag of %s to %q", p.Source, tag))
 			}
-			next.write, next.original = true, src
+			next.edit = &listEdit{original: src}
 			a.printf("%s: tag %s -> %s\n", p.Source, p.Ref, tag)
 			moved, _ := selectPlugin(next.plugins, p.Source)
 			var changed []string

@@ -61,3 +61,14 @@ func TestListPlugins(t *testing.T) {
 		t.Fatalf("invalid list: %q, %v", out, err)
 	}
 }
+
+func TestInvalidRepositoryRejectedOffline(t *testing.T) {
+	w := newWorld(t)
+	t.Setenv("PATH", "")
+	for _, source := range []string{"demo/.git", "demo/.GiT.", "demo/.."} {
+		w.write(w.list, `return {{source="`+source+`", branch="main", module="init.lua"}}`)
+		for _, args := range [][]string{{"list"}, {"sync"}, {"entry", source}, {"add", source}} {
+			w.fail("GitHub", args...)
+		}
+	}
+}

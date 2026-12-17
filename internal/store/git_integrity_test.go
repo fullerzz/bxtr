@@ -118,7 +118,7 @@ func TestFetchKeepsCommittedBytesDespiteCheckoutConversions(t *testing.T) {
 
 	s := Store{Root: t.TempDir()}
 	ref := Ref{Source: "owner/repo", Kind: "branch", Value: "main"}
-	pins, err := s.Resolve(ctx, []Ref{ref}, nil, false, "")
+	pins, err := s.Resolve(ctx, []Ref{ref}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
