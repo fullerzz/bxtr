@@ -36,6 +36,20 @@ if [ -z "$version_re" ]; then
   echo 'release workflow must check tags with version_re' >&2
   exit 1
 fi
+# just release and the Changelog workflow check tags with the same pattern.
+for other in "$repo_root/justfile" "$repo_root/.github/workflows/changelog.yml"; do
+  other_re=$(sed -nE "s/^[[:space:]]*version_re='([^']*)'\$/\\1/p" "$other")
+  if [ "$other_re" != "$version_re" ]; then
+    echo "${other#"$repo_root"/} must check tags with the release workflow's version_re" >&2
+    exit 1
+  fi
+done
+# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
+if ! grep -Fq 'bash .github/scripts/checkout-release-ref.sh "$EVENT_REF" refs/remotes/origin/main' \
+  "$repo_root/.github/workflows/changelog.yml"; then
+  echo 'the Changelog workflow must only run for a tag on main' >&2
+  exit 1
+fi
 # shellcheck disable=SC2016 # Match the workflow's literal shell variables.
 if ! grep -Fq 'if [[ ! "$tag" =~ $version_re ]]; then' "$workflow"; then
   echo "release workflow must reject tags that don't match version_re" >&2

@@ -84,18 +84,17 @@ release $tag:
 
     just check
     ./bin/bxtr --version
-    mise exec -- git-cliff --tag "$tag" --output CHANGELOG.md
-    if ! grep -Fq "## ${tag} " CHANGELOG.md; then
+    # The tag names the tested commit, and the changelog commit follows it.
+    # git-cliff runs after tagging so that it dates the release as the
+    # Changelog workflow does, from the tag rather than from today.
+    git tag -a "$tag" -m "Release $tag"
+    if ! mise exec -- git-cliff --output CHANGELOG.md ||
+        ! grep -Fq "## ${tag} " CHANGELOG.md; then
         echo "Generated changelog is missing $tag" >&2
+        git tag -d "$tag"
         git restore -- CHANGELOG.md
         exit 1
     fi
-    if git diff --quiet -- CHANGELOG.md; then
-        echo "Changelog is already up to date for $tag" >&2
-        exit 1
-    fi
-    # The tag names the tested commit; the changelog commit follows it.
-    git tag -a "$tag" -m "Release $tag"
     git add CHANGELOG.md
     if ! git commit -m "docs(CHANGELOG): update CHANGELOG.md [skip ci]"; then
         git tag -d "$tag"

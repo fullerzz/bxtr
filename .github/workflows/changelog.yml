@@ -22,10 +22,27 @@ jobs:
       contents: write
       pull-requests: read
     steps:
-      - name: Checkout tag
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # Only a tag that the Release workflow accepts reaches the changelog on
+      # main: vMAJOR.MINOR.PATCH, optionally with a -PRERELEASE suffix, on a
+      # main commit.
+      - name: Verify and check out tag
+        shell: bash
+        env:
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          tag=${EVENT_REF#refs/tags/}
+          version_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ "$EVENT_REF" != refs/tags/* || ! "$tag" =~ $version_re ]]; then
+            echo "Changelog runs only for a release tag, got: $EVENT_REF" >&2
+            exit 1
+          fi
+          bash .github/scripts/checkout-release-ref.sh "$EVENT_REF" refs/remotes/origin/main
 
       # This job can push to main, so it skips the tool cache that other
       # workflow runs write.
@@ -52,8 +69,8 @@ jobs:
           git switch -C main origin/main
           cp "$RUNNER_TEMP/CHANGELOG.md" CHANGELOG.md
 
-      # just release commits the same changelog, so this usually finds nothing
-      # to commit. It covers a tag pushed by hand.
+      # just release commits the same changelog, so this finds nothing to
+      # commit. It covers a tag pushed by hand.
       - name: Commit and push changelog
         shell: bash
         run: |
