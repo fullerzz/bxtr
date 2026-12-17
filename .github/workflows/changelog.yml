@@ -67,10 +67,23 @@ jobs:
           git restore -- CHANGELOG.md
           git fetch origin main
           git switch -C main origin/main
+          # A run for an older tag, such as a rerun, must not drop the newer
+          # releases that main's changelog already lists.
+          if [ -f CHANGELOG.md ]; then
+            missing=$(comm -23 \
+              <(awk '/^## v/ { print $2 }' CHANGELOG.md | sort -u) \
+              <(awk '/^## v/ { print $2 }' "$RUNNER_TEMP/CHANGELOG.md" | sort -u))
+            if [ -n "$missing" ]; then
+              echo "main's changelog lists newer releases, so it stays unchanged: ${missing//$'\n'/ }"
+              exit 0
+            fi
+          fi
           cp "$RUNNER_TEMP/CHANGELOG.md" CHANGELOG.md
 
       # just release commits the same changelog, so this finds nothing to
-      # commit. It covers a tag pushed by hand.
+      # commit. It covers a tag pushed by hand. The commit carries no skip
+      # directive: a later release can tag it, and a tag push on a commit
+      # that skips CI starts no workflow.
       - name: Commit and push changelog
         shell: bash
         run: |
@@ -81,5 +94,5 @@ jobs:
           if git diff --cached --quiet; then
             exit 0
           fi
-          git commit -m "docs(CHANGELOG): update CHANGELOG.md [skip ci]"
+          git commit -m "docs(CHANGELOG): update CHANGELOG.md"
           git push origin HEAD:main

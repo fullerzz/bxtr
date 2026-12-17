@@ -44,6 +44,18 @@ for other in "$repo_root/justfile" "$repo_root/.github/workflows/changelog.yml";
     exit 1
   fi
 done
+# git-cliff must treat the same tags as releases. TOML doubles backslashes.
+cliff_re=$(sed -nE 's/^tag_pattern = "(.*)"$/\1/p' "$repo_root/cliff.toml" | sed 's/\\\\/\\/g')
+if [ "$cliff_re" != "$version_re" ]; then
+  echo "cliff.toml tag_pattern must match the release workflow's version_re" >&2
+  exit 1
+fi
+# A tag push on a commit whose message skips CI starts no workflow, and a
+# later release can tag the changelog commit.
+if grep -Fq '[skip ci]' "$repo_root/justfile" "$repo_root/.github/workflows/changelog.yml"; then
+  echo 'changelog commits must not skip CI' >&2
+  exit 1
+fi
 # shellcheck disable=SC2016 # Match the workflow's literal shell variables.
 if ! grep -Fq 'bash .github/scripts/checkout-release-ref.sh "$EVENT_REF" refs/remotes/origin/main' \
   "$repo_root/.github/workflows/changelog.yml"; then

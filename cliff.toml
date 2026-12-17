@@ -13,13 +13,13 @@ body = """
 ## Unreleased
 {% endif %}\
 
-{% for group, commits in commits | group_by(attribute="group") %}
+{% for group, commits in commits | group_by(attribute="group") %}{% if group != "<!-- 99 -->changelog" %}
 ### {{ group | striptags | trim }}
 {% for commit in commits %}
 - {% if commit.breaking %}[BREAKING] {% endif %}{% if commit.remote.pr_title %}{{ commit.remote.pr_title | split(pat="\n") | first | trim }}{% else %}{% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ commit.message | split(pat="\n") | first | upper_first }}{% endif %}{% if commit.remote.username %} by @{{ commit.remote.username }}{% endif %}{% if commit.remote.pr_number %} in [#{{ commit.remote.pr_number }}](<REPO>/pull/{{ commit.remote.pr_number }}){% endif %} ([{{ commit.id | truncate(length=7, end="") }}](<REPO>/commit/{{ commit.id }}))
 {% endfor %}
 
-{% endfor %}
+{% endif %}{% endfor %}
 {% if github.contributors | filter(attribute="is_first_time", value=true) | length != 0 %}
 ### New Contributors
 {% for contributor in github.contributors | filter(attribute="is_first_time", value=true) %}
@@ -35,7 +35,9 @@ postprocessors = [
 ]
 
 [git]
-tag_pattern = "v[0-9].*"
+# The release tags that the Release workflow accepts: vMAJOR.MINOR.PATCH,
+# optionally with a -PRERELEASE suffix.
+tag_pattern = "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
 conventional_commits = true
 filter_unconventional = false
 require_conventional = false
@@ -48,7 +50,10 @@ commit_parsers = [
     { message = "^(?:chore|fix|ci)\\((?:[a-z0-9-]+-)?deps\\):", group = "<!-- 11 -->🛬 Dependency Updates" },
     { message = "^feat", group = "<!-- 0 -->🚀 Features" },
     { message = "^fix", group = "<!-- 1 -->🐛 Bug Fixes" },
-    { message = "^docs\\(CHANGELOG\\)", skip = true },
+    # The template hides changelog commits. They stay in the input so that a
+    # release whose only commit is a changelog update, such as a release
+    # candidate promoted unchanged, still gets its section.
+    { message = "^docs\\(CHANGELOG\\)", group = "<!-- 99 -->changelog" },
     { message = "^doc", group = "<!-- 3 -->📚 Documentation" },
     { message = "^perf", group = "<!-- 4 -->⚡ Performance" },
     { message = "^refactor", group = "<!-- 2 -->🚜 Refactor" },
@@ -68,7 +73,8 @@ filter_commits = false
 link_parsers = [
     { pattern = "#(\\d+)", href = "https://github.com/fullerzz/bxtr/issues/$1" },
 ]
-use_branch_tags = false
+# Tags off the current branch, such as a tag on a side branch, start no release.
+use_branch_tags = true
 topo_order = false
 topo_order_commits = true
 sort_commits = "oldest"

@@ -96,7 +96,7 @@ release $tag:
         exit 1
     fi
     git add CHANGELOG.md
-    if ! git commit -m "docs(CHANGELOG): update CHANGELOG.md [skip ci]"; then
+    if ! git commit -m "docs(CHANGELOG): update CHANGELOG.md"; then
         git tag -d "$tag"
         git restore --staged --worktree -- CHANGELOG.md
         exit 1
