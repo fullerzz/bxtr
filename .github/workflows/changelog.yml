@@ -68,13 +68,19 @@ jobs:
           git fetch origin main
           git switch -C main origin/main
           # A run for an older tag, such as a rerun, must not drop the newer
-          # releases that main's changelog already lists.
+          # releases that main's changelog already lists. A release whose tag
+          # was deleted doesn't count.
           if [ -f CHANGELOG.md ]; then
-            missing=$(comm -23 \
+            missing=
+            while IFS= read -r version; do
+              if git rev-parse --verify --quiet "refs/tags/$version" >/dev/null; then
+                missing="$missing $version"
+              fi
+            done < <(comm -23 \
               <(awk '/^## v/ { print $2 }' CHANGELOG.md | sort -u) \
               <(awk '/^## v/ { print $2 }' "$RUNNER_TEMP/CHANGELOG.md" | sort -u))
             if [ -n "$missing" ]; then
-              echo "main's changelog lists newer releases, so it stays unchanged: ${missing//$'\n'/ }"
+              echo "main's changelog lists newer releases, so it stays unchanged:$missing"
               exit 0
             fi
           fi
