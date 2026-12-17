@@ -34,11 +34,27 @@ func TestListPlugins(t *testing.T) {
 		{source="Org/Zed", tag="v1", module="init.lua"},
 		{source="Org/Alpha", branch="main", scripts={run="run.lua"}},
 	}`)
-	if out, err := runCLI(t, "list"); err != nil || out != "Org/Zed\nOrg/Alpha\n" {
+	if out, err := runCLI(t, "list"); err != nil || out != "Org/Zed v1\nOrg/Alpha unlocked\n" {
 		t.Fatalf("declared plugins: %q, %v", out, err)
 	}
 	if out, err := runCLI(t, "list", "Org/Zed"); err == nil || out != "" {
 		t.Fatalf("extra argument: %q, %v", out, err)
+	}
+	const lock = `{"version":1,"plugins":[
+		{"source":"org/alpha","kind":"branch","value":"main","commit":"489e9e38964b32110e691c6e4ebfb159072a1eae"}
+	]}`
+	if err := os.WriteFile(filepath.Join(dir, "bxtr", "plugins.lock.json"), []byte(lock), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runCLI(t, "list"); err != nil || out != "Org/Zed v1\nOrg/Alpha 489e9e3\n" {
+		t.Fatalf("locked branch: %q, %v", out, err)
+	}
+	write(`return {
+		{source="Org/Zed", commit="1234567890abcdef1234567890abcdef12345678", module="init.lua"},
+		{source="Org/Alpha", branch="next", scripts={run="run.lua"}},
+	}`)
+	if out, err := runCLI(t, "list"); err != nil || out != "Org/Zed 1234567\nOrg/Alpha unlocked\n" {
+		t.Fatalf("commit and changed branch: %q, %v", out, err)
 	}
 	write("return {")
 	if out, err := runCLI(t, "list"); err == nil || !strings.Contains(err.Error(), list) || out != "" {

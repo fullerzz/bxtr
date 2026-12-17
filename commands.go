@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"bxtr/internal/executable"
@@ -30,8 +31,30 @@ func (a app) listPlugins(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	branches := make(map[string]store.Pin)
+	if slices.ContainsFunc(ps, func(p plugins.Plugin) bool { return p.Kind == "branch" }) {
+		pins, err := a.store.ReadLock()
+		if err != nil {
+			return err
+		}
+		for _, pin := range pins {
+			if pin.Kind == "branch" {
+				branches[strings.ToLower(pin.Source)] = pin
+			}
+		}
+	}
 	for _, p := range ps {
-		if _, err := fmt.Fprintln(a.out, p.Source); err != nil {
+		revision := p.Ref
+		switch p.Kind {
+		case "commit":
+			revision = p.Ref[:7]
+		case "branch":
+			revision = "unlocked"
+			if pin, ok := branches[strings.ToLower(p.Source)]; ok && pin.Value == p.Ref {
+				revision = pin.Commit[:7]
+			}
+		}
+		if _, err := fmt.Fprintln(a.out, p.Source, revision); err != nil {
 			return err
 		}
 	}
