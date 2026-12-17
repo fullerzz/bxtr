@@ -105,6 +105,15 @@ if grep -Eq '^[[:space:]]*cache: true' "$workflow"; then
   echo 'release jobs must not restore a tool cache' >&2
   exit 1
 fi
+# The release notes carry the git-cliff changelog for the tag, so GitHub's
+# generated notes would list the pull requests twice.
+# shellcheck disable=SC2016 # Match the workflow's literal shell variables.
+if ! grep -Fq 'git-cliff --current --strip header --output dist/work/CHANGELOG.md' "$workflow" ||
+  ! grep -Fq 'if ! grep -Fq "## ${TAG} " dist/work/CHANGELOG.md; then' "$workflow" ||
+  grep -Fq -- '--generate-notes' "$workflow"; then
+  echo 'release notes must include the git-cliff changelog for the tag in place of generated notes' >&2
+  exit 1
+fi
 
 # Run the workflow's notes step, then run the install commands it prints the
 # way a pasted block runs: without set -e, with stubs for the real commands.
@@ -118,7 +127,7 @@ extract_step() {
   ' "$workflow"
 }
 for step in 'Resolve release ref' 'Verify and check out requested tag commit' \
-  'Generate release notes' 'Publish GitHub release'; do
+  'Generate changelog' 'Generate release notes' 'Publish GitHub release'; do
   if [ -z "$(extract_step "$step")" ]; then
     echo "release workflow must have the step: $step" >&2
     exit 1
@@ -144,7 +153,9 @@ done
 # bash block, the install commands.
 render_install_block() {
   rm -rf "$tmp/notes"
-  mkdir -p "$tmp/notes/dist/release"
+  mkdir -p "$tmp/notes/dist/release" "$tmp/notes/dist/work"
+  printf '%s\n' '## v1.2.3 (2026-01-02)' '' '### Features' '' '- feat: a change' \
+    >"$tmp/notes/dist/work/CHANGELOG.md"
   (
     cd "$tmp/notes"
     TAG=v1.2.3 VERSION=1.2.3 COMMIT=abc123 GITHUB_REPOSITORY=owner/repo ATTESTED=$1 \
@@ -167,6 +178,17 @@ run_install_block() {
 }
 
 render_install_block true
+notes="$tmp/notes/dist/release/RELEASE_NOTES.md"
+# The changelog must follow the install block, which the checks below take
+# from the first bash block in the notes.
+install_end=$(awk '/^```$/ { print NR; exit }' "$notes")
+changelog_start=$(awk '$0 == "## v1.2.3 (2026-01-02)" { print NR; exit }' "$notes")
+if ! grep -Fxq -- '- feat: a change' "$notes" ||
+  [ -z "$install_end" ] || [ -z "$changelog_start" ] ||
+  [ "$changelog_start" -le "$install_end" ]; then
+  echo 'release notes must include the changelog after the install instructions' >&2
+  exit 1
+fi
 if run_install_block 'gh attestation verify' ||
   ! grep -Fxq 'gh attestation verify bxtr_1.2.3_darwin_arm64.tar.gz --repo owner/repo --signer-workflow owner/repo/.github/workflows/release.yml --source-ref refs/tags/v1.2.3' "$install_log" ||
   grep -Eq '^(tar|mkdir|install) ' "$install_log"; then

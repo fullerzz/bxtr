@@ -32,6 +32,78 @@ test-release-ref:
 
 check: fmt-check lint lint-actions test test-release-ref build
 
+# Preview the changelog on stdout, optionally as the next release version
+preview-changelog $version='':
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    if [[ -z "${GITHUB_TOKEN:-}" ]]; then
+        echo "GITHUB_TOKEN is required for GitHub changelog metadata" >&2
+        exit 1
+    fi
+
+    if [[ -n "$version" ]]; then
+        mise exec -- git-cliff --tag "$version"
+    else
+        mise exec -- git-cliff
+    fi
+
+# Check main, tag it, commit the changelog, and push both to start the release
+[confirm("Create and push release " + tag + "?")]
+release $tag:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    version_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+    if [[ ! "$tag" =~ $version_re ]]; then
+        echo "Release tag must be vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-PRERELEASE, got: $tag" >&2
+        exit 1
+    fi
+    current_branch=$(git branch --show-current)
+    if [[ "$current_branch" != "main" ]]; then
+        echo "Releases must be created from main, got: ${current_branch:-detached HEAD}" >&2
+        exit 1
+    fi
+    if [[ -n "$(git status --porcelain)" ]]; then
+        echo "Working tree must be clean before releasing" >&2
+        exit 1
+    fi
+    git fetch origin main
+    if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
+        echo "main must match origin/main before releasing" >&2
+        exit 1
+    fi
+    if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+        echo "Tag already exists: $tag" >&2
+        exit 1
+    fi
+    if [[ -z "${GITHUB_TOKEN:-}" ]]; then
+        echo "GITHUB_TOKEN is required for GitHub changelog metadata" >&2
+        exit 1
+    fi
+
+    just check
+    ./bin/bxtr --version
+    mise exec -- git-cliff --tag "$tag" --output CHANGELOG.md
+    if ! grep -Fq "## ${tag} " CHANGELOG.md; then
+        echo "Generated changelog is missing $tag" >&2
+        git restore -- CHANGELOG.md
+        exit 1
+    fi
+    if git diff --quiet -- CHANGELOG.md; then
+        echo "Changelog is already up to date for $tag" >&2
+        exit 1
+    fi
+    # The tag names the tested commit; the changelog commit follows it.
+    git tag -a "$tag" -m "Release $tag"
+    git add CHANGELOG.md
+    if ! git commit -m "docs(CHANGELOG): update CHANGELOG.md [skip ci]"; then
+        git tag -d "$tag"
+        git restore --staged --worktree -- CHANGELOG.md
+        exit 1
+    fi
+    git push --atomic origin HEAD "refs/tags/$tag"
+
 acceptance: build
     tests/acceptance.sh ./bin/bxtr
 

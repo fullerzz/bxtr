@@ -1,4 +1,5 @@
 [tools]
+git-cliff = "2.14.2"
 go = "1.27"
 golangci-lint = "2.15.0"
 gotestsum = "1.13.0"

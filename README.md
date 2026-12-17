@@ -54,13 +54,20 @@ Run `mise install` to install the pinned development tools.
 
 ### Releases
 
-Push a `vMAJOR.MINOR.PATCH` tag on a `main` commit, optionally with a `-PRERELEASE` suffix, to start the Release workflow.
+To cut a release from a clean, up-to-date `main`, set `GITHUB_TOKEN` and run `just release vX.Y.Z`.
+Preview its changelog first with `just preview-changelog vX.Y.Z`.
+The recipe runs `just check`, tags `main`, and writes [git-cliff](https://git-cliff.org/)'s changelog for the tag to `CHANGELOG.md`.
+It commits that changelog after the tag, and pushes `main` and the tag together.
+[`cliff.toml`](cliff.toml) groups the Conventional Commit subjects and adds pull request links and authors from GitHub.
+If you push a tag yourself, the Changelog workflow commits the updated `CHANGELOG.md` to `main`.
+
+A `vMAJOR.MINOR.PATCH` tag on a `main` commit, optionally with a `-PRERELEASE` suffix, starts the Release workflow.
 To rerun it for a tag that has no release yet, start it on the tag: `gh workflow run release.yml --ref vX.Y.Z`.
 The workflow refuses a tag that isn't on `main`, and it never changes a release that already exists.
 It tests the tag and builds `bxtr_VERSION_OS_ARCH.tar.gz` for Linux and macOS on amd64 and arm64, with `checksums.txt`.
 In a public repository, it attests each archive and the `bin/bxtr` inside it and attaches the signed bundle, `bxtr_VERSION.sigstore.json`.
 A release cut while the repository was private stays unsigned. Tag a new version to get a signed one.
-It then publishes the GitHub release.
+It then publishes the GitHub release, with the tag's changelog after the install instructions.
 See [Download a Baxter release](docs/download.md) to verify the assets.
 `just test-release-ref` checks the workflow and runs the install commands that its release notes print.
 
