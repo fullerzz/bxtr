@@ -35,7 +35,7 @@ printf '%s\n' 'rex.action{name="proof_user",title="Proof",run=function() end}' >
 rex server run --listen "$REX_SERVER" --state-dir "$work/server-state" --restore=false --config "$REX_CONFIG" >"$work/server.log" 2>&1 &
 server_pid=$!
 trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
-for i in {1..60}; do
+for _ in {1..60}; do
   if test -S "$work/server.sock"; then break; fi
   sleep 0.1
 done
@@ -50,14 +50,14 @@ if "$bxtr" sync >err 2>&1; then exit 1; fi
 grep 'tools install' err || { cat err; exit 1; }
 "$bxtr" tools install
 "$bxtr" sync --reload
-rex actions > actions
-grep leaf_open actions
-grep proof_user actions
+rex actions >actions.txt
+grep leaf_open actions.txt
+grep proof_user actions.txt
 rex new bxtr-proof --shell=none -- /bin/sh
 export REX_SESSION=bxtr-proof
 echo '# Baxter proof document' >"$work/document.md"
-rex do -s bxtr-proof -b "$(rex block ls -s bxtr-proof -q --short=false | head -1)" leaf_open "target=$work/document.md"
-for i in {1..80}; do
+rex 'do' -s bxtr-proof -b "$(rex block ls -s bxtr-proof -q --short=false | head -1)" leaf_open "target=$work/document.md"
+for _ in {1..80}; do
   rex capture -s bxtr-proof --trim > capture.txt
   if grep -q 'Baxter proof document' capture.txt; then break; fi
   sleep 0.1
@@ -90,9 +90,9 @@ cmp good-lock "$XDG_CONFIG_HOME/bxtr/plugins.lock.json"
 "$bxtr" run bxtr-tests/fixture echo | grep updated
 printf '%s\n' 'return {}' >"$list"
 "$bxtr" sync --reload
-rex actions >actions
-if grep -q leaf_open actions;then exit 1;fi
-grep proof_user actions
+rex actions >actions.txt
+if grep -q leaf_open actions.txt;then exit 1;fi
+grep proof_user actions.txt
 checkout="$XDG_DATA_HOME/bxtr/checkouts/deepanshumishraa/leaf"
 test -n "$(ls -A "$checkout")"
 "$bxtr" clean
@@ -108,9 +108,9 @@ grep 'module = "lua/leaf/init.lua"' "$list"
 "$bxtr" update --check > check
 grep 'bxtr-tests/fixture: up to date' check
 grep 'DeepanshuMishraa/leaf: .* is available (declared: v0.21.0)' check
-"$bxtr" doctor > doctor || { cat doctor; exit 1; }
-grep 'the running Rex server loaded the active generation' doctor
-grep 'No problems found, 0 warning(s).' doctor
+"$bxtr" doctor >doctor.txt || { cat doctor.txt; exit 1; }
+grep 'the running Rex server loaded the active generation' doctor.txt
+grep 'No problems found, 0 warning(s).' doctor.txt
 "$bxtr" remove DeepanshuMishraa/leaf
 "$bxtr" remove bxtr-tests/fixture --reload
 cmp "$list" - <<'LUA'
@@ -121,7 +121,7 @@ test -z "$(ls -A "$checkout")"
 test -z "$(ls -A "$XDG_DATA_HOME/bxtr/checkouts/bxtr-tests/fixture")"
 confirmed=$(readlink "$XDG_DATA_HOME/bxtr/live")
 cp "$REX_CONFIG" other.lua
-for attempt in 1 2; do
+for _ in 1 2; do
   if REX_CONFIG="$work/other.lua" "$bxtr" sync --reload >err 2>&1; then exit 1; fi
   grep "could not confirm live activation" err
 done

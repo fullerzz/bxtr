@@ -19,6 +19,10 @@ fmt-check:
 lint:
     mise exec -- golangci-lint run ./...
 
+# Lint shell scripts
+lint-shell:
+    git ls-files -z '*.sh' '*.bash' | xargs -0 mise exec -- shellcheck
+
 # Lint GitHub Actions workflows
 lint-actions *args:
     mise exec -- jactionlint {{ args }}
@@ -30,7 +34,7 @@ test:
 test-release-ref:
     bash .github/scripts/test-release-ref.sh
 
-check: fmt-check lint lint-actions test test-release-ref build
+check: fmt-check lint lint-shell lint-actions test test-release-ref build
 
 acceptance: build
     tests/acceptance.sh ./bin/bxtr
