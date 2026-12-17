@@ -614,6 +614,39 @@ func ownBuild(t *testing.T, version string, verify error, signed bool) selfUpdat
 	}
 }
 
+func TestMiseTool(t *testing.T) {
+	backend := "short = \"github:fullerzz/bxtr\"\nfull = \"github:fullerzz/bxtr\"\nexplicit_backend = true\n"
+	for _, test := range []struct {
+		name           string
+		file, metadata string
+		// above counts the directories between the metadata and the executable.
+		above int
+		want  string
+	}{
+		{name: "tool directory", file: ".mise.backend.toml", metadata: backend, above: 2, want: "github:fullerzz/bxtr"},
+		{name: "archive without a bin directory", file: ".mise.backend.toml", metadata: backend, above: 1, want: "github:fullerzz/bxtr"},
+		{name: "registry name", file: ".mise.backend.toml", metadata: "short = \"bxtr\"\nfull = \"github:fullerzz/bxtr\"\n", above: 2, want: "bxtr"},
+		{name: "identity layout", file: ".mise-install.toml", metadata: "requested_as = \"github:fullerzz/bxtr\"\n", above: 1, want: "github:fullerzz/bxtr"},
+		{name: "another tool", file: ".mise.backend.toml", metadata: "short = \"go\"\nfull = \"core:go\"\n", above: 2},
+		{name: "unreadable name", file: ".mise.backend.toml", metadata: "short = \"bxtr; rm\"\n", above: 2},
+		{name: "list of every install", file: ".mise-installs.toml", metadata: "[github-fullerzz-bxtr]\n" + backend, above: 3},
+		{name: "outside mise"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if test.file != "" {
+				if err := os.WriteFile(filepath.Join(dir, test.file), []byte(test.metadata), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			target := filepath.Join(dir, strings.Repeat("d/", test.above), "bxtr")
+			if got := miseTool(target); got != test.want {
+				t.Fatalf("miseTool(%q) = %q; want %q", target, got, test.want)
+			}
+		})
+	}
+}
+
 func TestSelfUpdate(t *testing.T) {
 	unsigned := fmt.Errorf("owner/bxtr: %w", executable.ErrNoAttestation)
 	forged := errors.New("no attestation from the release workflow verified")
@@ -622,6 +655,7 @@ func TestSelfUpdate(t *testing.T) {
 		current, release string
 		verify           error
 		check, signed    bool
+		mise             string
 		message, output  string
 		replaced         bool
 	}{
@@ -630,6 +664,9 @@ func TestSelfUpdate(t *testing.T) {
 		{name: "current", current: "1.1.0", release: "1.1.0", output: "bxtr 1.1.0 is up to date (latest release: 1.1.0)."},
 		{name: "ahead of the release", current: "1.2.0-0.20261212222805-386d4f888f38", release: "1.1.0", output: "is up to date"},
 		{name: "check", current: "1.0.0", release: "1.1.0", check: true, output: "bxtr 1.1.0 is available (installed: 1.0.0). Run bxtr self-update to install it."},
+		{name: "check installed by mise", current: "1.0.0", release: "1.1.0", check: true, mise: "github:fullerzz/bxtr", output: "bxtr 1.1.0 is available (installed: 1.0.0). Run mise upgrade --bump github:fullerzz/bxtr to install it."},
+		{name: "installed by mise", current: "1.0.0", release: "1.1.0", mise: "bxtr", message: "run mise upgrade --bump bxtr to install bxtr 1.1.0"},
+		{name: "current installed by mise", current: "1.1.0", release: "1.1.0", mise: "bxtr", output: "bxtr 1.1.0 is up to date (latest release: 1.1.0)."},
 		{name: "unsigned", current: "1.0.0", release: "1.1.0", verify: unsigned, output: "Warning: release 1.1.0 has no signed build provenance.", replaced: true},
 		{name: "signed release without provenance", current: "1.0.0", release: "1.1.0", verify: unsigned, signed: true, message: "attaches a signed bundle, but this executable has no build provenance"},
 		{name: "forged", current: "1.0.0", release: "1.1.0", verify: forged, message: "failed provenance verification"},
@@ -639,7 +676,7 @@ func TestSelfUpdate(t *testing.T) {
 			var out bytes.Buffer
 			a := app{out: &out}
 			own := ownBuild(t, test.release, test.verify, test.signed)
-			own.current = test.current
+			own.current, own.mise = test.current, test.mise
 			err := a.selfUpdate(t.Context(), own, test.check)
 			if (test.message == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), test.message)) {
 				t.Fatalf("selfUpdate = %v; want %q", err, test.message)

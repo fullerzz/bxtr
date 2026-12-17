@@ -5,7 +5,7 @@ Baxter records the Git commits in `plugins.lock.json` so you can restore them on
 
 ## Get started
 
-Follow [Install Leaf with Baxter](docs/index.md) to build `bxtr`, connect Rex, and verify the installation.
+Follow [Install Leaf with Baxter](docs/index.md) to install `bxtr`, connect Rex, and verify the installation.
 The tutorial uses this `plugins.lua` file.
 
 ```lua

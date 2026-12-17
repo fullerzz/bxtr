@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -374,6 +375,38 @@ type selfUpdater struct {
 	verify   func(ctx context.Context, digest, version string) error
 	// target is the executable to replace, and current is its version.
 	target, current string
+	// mise is the name mise installed target under, so mise updates it. It
+	// is empty if mise didn't install target.
+	mise string
+}
+
+// miseName matches the line of mise's install metadata that names the tool.
+var miseName = regexp.MustCompile(`(?m)^(?:short|requested_as)\s*=\s*"([A-Za-z0-9_.:/@-]+)"\s*$`)
+
+// miseTool returns the name mise installed the executable at target under, or
+// "" if mise didn't install it. target is a path with its symbolic links
+// resolved. mise puts a metadata file in a directory above each tool it
+// installs and records the tool's version, so replacing the executable
+// leaves that record wrong. A name that isn't Baxter's marks another tool's
+// directory, such as a Go toolchain whose bin directory holds a build.
+// https://mise.jdx.dev/dev-tools/self-updating-tools.html#detect-a-mise-install
+func miseTool(target string) string {
+	for dir := filepath.Dir(target); ; dir = filepath.Dir(dir) {
+		for _, file := range []string{".mise.backend.toml", ".mise-install.toml"} {
+			metadata, err := os.ReadFile(filepath.Join(dir, file)) // #nosec G304 -- A fixed file name above this executable.
+			if err != nil {
+				continue
+			}
+			name := miseName.FindSubmatch(metadata)
+			if name == nil || path.Base(strings.ReplaceAll(string(name[1]), ":", "/")) != "bxtr" {
+				return ""
+			}
+			return string(name[1])
+		}
+		if dir == filepath.Dir(dir) {
+			return ""
+		}
+	}
 }
 
 // ownRelease selects Baxter's releases and this executable.
@@ -391,14 +424,15 @@ func (a app) ownRelease() (selfUpdater, error) {
 	}
 	return selfUpdater{
 		releases: selfupdate.Updater{Repository: releaseRepository}, verify: verify,
-		target: target, current: buildVersion(),
+		target: target, current: buildVersion(), mise: miseTool(target),
 	}, nil
 }
 
 // selfUpdate replaces the executable with the latest release build. A release
 // that attaches no attestation bundle, as a private repository publishes, is
 // installed on its checksum with a warning. A release that attaches one must
-// verify, and so must any executable that has an attestation.
+// verify, and so must any executable that has an attestation. An executable
+// that mise installed is left for mise to update.
 func (a app) selfUpdate(ctx context.Context, u selfUpdater, check bool) error {
 	latest, err := u.releases.Latest(ctx)
 	if err != nil {
@@ -409,8 +443,17 @@ func (a app) selfUpdate(ctx context.Context, u selfUpdater, check bool) error {
 		return nil
 	}
 	if check {
-		a.printf("bxtr %s is available (installed: %s). Run bxtr self-update to install it.\n", latest.Version, u.current)
+		install := "bxtr self-update"
+		if u.mise != "" {
+			install = "mise upgrade --bump " + u.mise
+		}
+		a.printf("bxtr %s is available (installed: %s). Run %s to install it.\n", latest.Version, u.current, install)
 		return nil
+	}
+	if u.mise != "" {
+		// --bump also moves a request for one version, which a plain
+		// upgrade keeps.
+		return fmt.Errorf("mise installed %s; run mise upgrade --bump %s to install bxtr %s", u.target, u.mise, latest.Version)
 	}
 	staged, digest, err := u.releases.Download(ctx, latest, u.target)
 	if err != nil {

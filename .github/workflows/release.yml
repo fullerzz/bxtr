@@ -255,6 +255,9 @@ jobs:
             echo
             echo "## Install"
             echo
+            echo "With [mise](https://mise.jdx.dev/), run \`mise use -g github:${GITHUB_REPOSITORY}@${version}\`."
+            echo "To install by hand, read on."
+            echo
             echo "Each archive holds \`bin/bxtr\`, \`README.md\` and \`LICENSE\`. Choose the"
             echo "archive for your OS (\`darwin\` or \`linux\`) and CPU (\`arm64\` or \`amd64\`)."
             echo "This example installs the macOS Apple silicon build at"
