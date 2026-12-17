@@ -18,6 +18,9 @@
   "dependencyDashboard": {
     "osvVulnerabilitySummary": "all"
   },
+  "pre-commit": {
+    "enabled": true
+  },
   "packageRules": [
     {
       "matchManagers": [

@@ -16,3 +16,8 @@ repos:
     rev: 44.252.6
     hooks:
       - id: renovate-config-validator
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.12.0.1
+    hooks:
+      - id: shellcheck
+        exclude_types: [zsh]
