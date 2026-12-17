@@ -1,0 +1,104 @@
+name: Changelog
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+# Tags pushed together update main one at a time.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  update-changelog:
+    name: Update changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Only a tag that the Release workflow accepts reaches the changelog on
+      # main: vMAJOR.MINOR.PATCH, optionally with a -PRERELEASE suffix, on a
+      # main commit.
+      - name: Verify and check out tag
+        shell: bash
+        env:
+          EVENT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          tag=${EVENT_REF#refs/tags/}
+          version_re='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+          if [[ "$EVENT_REF" != refs/tags/* || ! "$tag" =~ $version_re ]]; then
+            echo "Changelog runs only for a release tag, got: $EVENT_REF" >&2
+            exit 1
+          fi
+          bash .github/scripts/checkout-release-ref.sh "$EVENT_REF" refs/remotes/origin/main
+
+      # This job can push to main, so it skips the tool cache that other
+      # workflow runs write.
+      - name: Set up mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false
+          install: true
+          install_args: git-cliff
+
+      # The token lets git-cliff read pull request titles and authors.
+      - name: Generate changelog
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: git-cliff --output CHANGELOG.md
+
+      - name: Prepare main branch update
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp CHANGELOG.md "$RUNNER_TEMP/CHANGELOG.md"
+          git restore -- CHANGELOG.md
+          git fetch origin main
+          git switch -C main origin/main
+          # A run for an older tag, such as a rerun, must not drop the newer
+          # releases that main's changelog already lists. A release whose tag
+          # was deleted doesn't count.
+          if [ -f CHANGELOG.md ]; then
+            missing=
+            while IFS= read -r version; do
+              if git rev-parse --verify --quiet "refs/tags/$version" >/dev/null; then
+                missing="$missing $version"
+              fi
+            done < <(comm -23 \
+              <(awk '/^## v/ { print $2 }' CHANGELOG.md | sort -u) \
+              <(awk '/^## v/ { print $2 }' "$RUNNER_TEMP/CHANGELOG.md" | sort -u))
+            if [ -n "$missing" ]; then
+              echo "main's changelog lists newer releases, so it stays unchanged:$missing"
+              exit 0
+            fi
+          fi
+          cp "$RUNNER_TEMP/CHANGELOG.md" CHANGELOG.md
+
+      # just release commits the same changelog, so this finds nothing to
+      # commit. It covers a tag pushed by hand. The commit carries no skip
+      # directive: a later release can tag it, and a tag push on a commit
+      # that skips CI starts no workflow.
+      - name: Commit and push changelog
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "docs(CHANGELOG): update CHANGELOG.md"
+          git push origin HEAD:main

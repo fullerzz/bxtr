@@ -11,6 +11,7 @@ Baxter (`bxtr`) is a Go CLI for managing Rex plugins from public GitHub reposito
 - `internal/selfupdate/` downloads a Baxter release, checks it against its checksums, and replaces the executable.
 - `internal/executable/` resolves plugin executables through mise, handles explicit tool installation, and verifies GitHub artifact attestations for declared signers.
 - `.github/workflows/release.yml` builds, attests, and publishes Baxter's own release archives. `.github/scripts/test-release-ref.sh` guards it.
+- `cliff.toml` configures git-cliff, which writes `CHANGELOG.md` and the release notes' changelog. `.github/workflows/changelog.yml` commits `CHANGELOG.md` to `main` when a tag is pushed.
 
 Go tests live beside the code they exercise. The end-to-end fixture is `tests/acceptance.sh`. See `README.md` for a working Leaf declaration.
 
@@ -21,6 +22,7 @@ Run `mise install` to provision the pinned tools. With mise active, use these re
 - `just build` produces `bin/bxtr`. Run `./bin/bxtr --help` to inspect the CLI.
 - `just fmt` applies gofmt and goimports. `just fmt-check` reports formatting differences.
 - `just check` checks formatting, runs golangci-lint and jactionlint, race-enabled tests, and the release workflow test, then builds the binary. Without shell activation, use `mise exec -- just check`.
+- `just preview-changelog vX.Y.Z` prints the changelog with git-cliff, and `just release vX.Y.Z` tags and pushes a release. Both need `GITHUB_TOKEN`. Don't edit `CHANGELOG.md` by hand: git-cliff regenerates it from the commit history.
 
 ## Style and Testing
 
