@@ -16,7 +16,7 @@ mise downloads the latest [release](download.md) for your OS and CPU and puts `b
 The command list starts with `init` and `entry`. You can also [enable Tab completion](commands.md#bxtr-completion).
 
 If your shell can't find `bxtr`, [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise) in it.
-To install without mise, [download a release](download.md#install-a-signed-release) or [build from source](download.md#build-from-source).
+To install without mise, [download a release](download.md#install-by-hand) or [build from source](download.md#build-from-source).
 
 ## 2. Declare Leaf
 

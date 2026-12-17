@@ -18,8 +18,8 @@ bxtr --version
 ```
 
 To install one release, name it: `mise use -g github:fullerzz/bxtr@X.Y.Z`.
-For a signed release, mise verifies the archive's GitHub attestation before it installs it, and accepts only an attestation for that release's tag.
-To check the signer workflow yourself, install by hand as the next sections describe.
+For a signed release, mise verifies the archive's GitHub attestation before it installs it.
+To require the Release workflow as the signer and the release tag as the source, install by hand as the next sections describe.
 
 ## Install by hand
 
@@ -83,15 +83,17 @@ Then continue with [Install Leaf with Baxter](index.md#2-declare-leaf).
 ## Update an installed release
 
 Run `bxtr --version` to check your installed version.
-If mise installed Baxter, update it with mise. `bxtr self-update` leaves that executable alone and prints this command:
+If mise installed Baxter, update it with mise:
 
 ```sh
-mise upgrade github:fullerzz/bxtr
+mise upgrade --bump github:fullerzz/bxtr
 ```
 
-If you selected one release with `@X.Y.Z`, add `--bump` to move to the newest one.
+`--bump` also moves a release you selected with `@X.Y.Z` to the newest one.
+From v0.3.0, `bxtr self-update` leaves an executable that mise installed alone and prints this command.
+Earlier versions replace it, and mise then reports the wrong version.
 
-If you use v0.1.0, [install a published release](#download-a-baxter-release) of v0.2.0 or later, or [build from source](#build-from-source).
+If you use v0.1.0, [install a published release](#install-by-hand) of v0.2.0 or later, or [build from source](#build-from-source).
 The `self-update` command requires v0.2.0 or later.
 
 Run `bxtr self-update --check` to check for a newer release without installing it.

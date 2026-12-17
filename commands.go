@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -374,35 +375,38 @@ type selfUpdater struct {
 	verify   func(ctx context.Context, digest, version string) error
 	// target is the executable to replace, and current is its version.
 	target, current string
-	// mise reports that mise installed target, so mise updates it.
-	mise bool
+	// mise is the name mise installed target under, so mise updates it. It
+	// is empty if mise didn't install target.
+	mise string
 }
 
-// miseUpgrade is the command that updates a Baxter that mise installed.
-const miseUpgrade = "mise upgrade github:" + releaseRepository
+// miseName matches the line of mise's install metadata that names the tool.
+var miseName = regexp.MustCompile(`(?m)^(?:short|requested_as)\s*=\s*"([A-Za-z0-9_.:/@-]+)"\s*$`)
 
-// miseInstalled reports whether target, a path with its symbolic links
-// resolved, is in the directory where mise installs tools. mise records the
-// version of each tool there, so replacing the file leaves that record wrong.
-func miseInstalled(target string) bool {
-	data := os.Getenv("MISE_DATA_DIR")
-	if data == "" {
-		base := os.Getenv("XDG_DATA_HOME")
-		if base == "" {
-			home, err := os.UserHomeDir()
+// miseTool returns the name mise installed the executable at target under, or
+// "" if mise didn't install it. target is a path with its symbolic links
+// resolved. mise puts a metadata file in a directory above each tool it
+// installs and records the tool's version, so replacing the executable
+// leaves that record wrong. A name that isn't Baxter's marks another tool's
+// directory, such as a Go toolchain whose bin directory holds a build.
+// https://mise.jdx.dev/dev-tools/self-updating-tools.html#detect-a-mise-install
+func miseTool(target string) string {
+	for dir := filepath.Dir(target); ; dir = filepath.Dir(dir) {
+		for _, file := range []string{".mise.backend.toml", ".mise-install.toml"} {
+			metadata, err := os.ReadFile(filepath.Join(dir, file)) // #nosec G304 -- A fixed file name above this executable.
 			if err != nil {
-				return false
+				continue
 			}
-			base = filepath.Join(home, ".local", "share")
+			name := miseName.FindSubmatch(metadata)
+			if name == nil || path.Base(strings.ReplaceAll(string(name[1]), ":", "/")) != "bxtr" {
+				return ""
+			}
+			return string(name[1])
 		}
-		data = filepath.Join(base, "mise")
+		if dir == filepath.Dir(dir) {
+			return ""
+		}
 	}
-	installs := filepath.Join(data, "installs")
-	if resolved, err := filepath.EvalSymlinks(installs); err == nil {
-		installs = resolved
-	}
-	inside, err := filepath.Rel(installs, target)
-	return err == nil && filepath.IsLocal(inside)
 }
 
 // ownRelease selects Baxter's releases and this executable.
@@ -420,7 +424,7 @@ func (a app) ownRelease() (selfUpdater, error) {
 	}
 	return selfUpdater{
 		releases: selfupdate.Updater{Repository: releaseRepository}, verify: verify,
-		target: target, current: buildVersion(), mise: miseInstalled(target),
+		target: target, current: buildVersion(), mise: miseTool(target),
 	}, nil
 }
 
@@ -440,14 +444,16 @@ func (a app) selfUpdate(ctx context.Context, u selfUpdater, check bool) error {
 	}
 	if check {
 		install := "bxtr self-update"
-		if u.mise {
-			install = miseUpgrade
+		if u.mise != "" {
+			install = "mise upgrade --bump " + u.mise
 		}
 		a.printf("bxtr %s is available (installed: %s). Run %s to install it.\n", latest.Version, u.current, install)
 		return nil
 	}
-	if u.mise {
-		return fmt.Errorf("mise installed %s; run %s to install bxtr %s", u.target, miseUpgrade, latest.Version)
+	if u.mise != "" {
+		// --bump also moves a request for one version, which a plain
+		// upgrade keeps.
+		return fmt.Errorf("mise installed %s; run mise upgrade --bump %s to install bxtr %s", u.target, u.mise, latest.Version)
 	}
 	staged, digest, err := u.releases.Download(ctx, latest, u.target)
 	if err != nil {
