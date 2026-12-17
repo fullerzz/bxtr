@@ -3,12 +3,6 @@
 Start with [`bxtr doctor`](commands.md#bxtr-doctor). It checks the configuration, the installed files, and the running server.
 Follow the advice below each `fail` or `warn` line. If your build lacks `doctor`, use the sections below.
 
-## Leaf already has a registration
-
-1. Run `leaf rex uninstall` to remove Leaf's managed block.
-2. Keep the Baxter loader line in the Rex configuration.
-3. Run `bxtr sync` again.
-
 ## Baxter cannot resolve a tool
 
 1. Check the tool name and version in [`tools`](plugins.md#tools).
@@ -60,3 +54,9 @@ See [Lists that Baxter cannot edit](commands.md#lists-that-baxter-cannot-edit).
 1. Check the repository name and the key in `scripts`. Use the key as the script name in `bxtr run`.
 2. Run `bxtr sync` to refresh the active script index.
 3. [Run the script again](manage.md#run-a-one-shot-script).
+
+## Leaf already has a registration
+
+1. Run `leaf rex uninstall` to remove Leaf's managed block.
+2. Keep the Baxter loader line in the Rex configuration.
+3. Run `bxtr sync` again.

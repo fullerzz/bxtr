@@ -1,86 +1,55 @@
-# Install Leaf with Baxter
+# Baxter for Rex
 
-You'll install Baxter, install the Leaf plugin, and confirm that your running Rex server loaded it.
+Baxter (`bxtr`) manages Rex plugins from public GitHub repositories.
+Connect Rex to Baxter once, then use the CLI or edit a Lua file to choose what Rex loads.
+Baxter records the exact commits so you can reproduce your setup on another machine.
 
-Use macOS or Linux with Git, mise, and a running Rex server.
-This tutorial assumes you have no `plugins.lua` yet. If you already use Baxter, [add Leaf to your list](manage.md#add-a-plugin).
+[Get started with Baxter](getting-started.md) · [Browse commands](commands.md) · [Troubleshoot an installation](troubleshooting.md)
 
-## 1. Install Baxter
+## What does Rex load?
 
-```sh
-mise use -g github:fullerzz/bxtr
-bxtr --help
-```
-
-mise downloads the latest [release](download.md) for your OS and CPU and puts `bxtr` on your `PATH`.
-The command list starts with `init` and `entry`. You can also [enable Tab completion](commands.md#bxtr-completion).
-
-If your shell can't find `bxtr`, [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise) in it.
-To install without mise, [download a release](download.md#install-by-hand) or [build from source](download.md#build-from-source).
-
-## 2. Declare Leaf
-
-Plugin code runs with Rex's permissions. Review [Leaf](https://github.com/DeepanshuMishraa/leaf/tree/v0.21.0) before you install it.
-
-Create the configuration directory and print the path to your plugin list.
-
-```sh
-mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/bxtr"
-echo "${XDG_CONFIG_HOME:-$HOME/.config}/bxtr/plugins.lua"
-```
-
-Save this Lua code at the printed path.
+A module loads with your Rex configuration. A script runs only when you call it.
+This example uses two fictional repositories to show how both fit in `plugins.lua`.
 
 ```lua
 return {
-	{
-		source = "DeepanshuMishraa/leaf",
-		tag = "v0.21.0",
-		module = "lua/leaf/init.lua",
-		tools = { leaf = "github:DeepanshuMishraa/leaf@0.21.0" },
-		setup = function(plugin, ctx)
-			plugin.setup({ bin = { ctx.tools.leaf } })
-		end,
-	},
+	{ source = "example/rex-tabs", tag = "v1.2.0", module = "init.lua" },
+	{ source = "example/rex-layouts", branch = "main", scripts = { work = "work.lua" } },
 }
 ```
 
-Your list now selects the Lua module at tag `v0.21.0` and the Leaf executable at version `0.21.0`.
+Rex loads `init.lua` from the tabs release on startup and reload.
+To run the layout script on demand, use `bxtr run example/rex-layouts work`.
 
-## 3. Install the Leaf executable
+You can also [pass options to a module](plugins.md#modules-and-scripts), [give it an executable from mise](leaf.md), or [require a specific workflow to sign the executable](attestations.md).
 
-```sh
-bxtr tools install
+## When do versions change?
+
+The first sync resolves each tag or branch to a Git commit in `plugins.lock.json`.
+Here, `bxtr list` shows the declared tag for the module and the locked commit for the script.
+
+```console
+$ bxtr list
+example/rex-tabs v1.2.0
+example/rex-layouts 11addb1
 ```
 
-Look for `DeepanshuMishraa/leaf: leaf ready`.
+If someone pushes to `main` tomorrow, `bxtr sync` still installs `11addb1`.
+You decide when to take the change.
 
-## 4. Connect Rex to Baxter
+| Goal | Command |
+| --- | --- |
+| Preview available commits and releases | `bxtr update --check` |
+| Take the new commit on `main` | `bxtr update example/rex-layouts` |
+| Advance the tabs plugin to the latest stable release | `bxtr update --latest example/rex-tabs` |
+| [Restore the locked commits on another machine](restore.md) | `bxtr sync` |
 
-If Leaf already manages a block in your Rex configuration, run `leaf rex uninstall` first.
+## What is running now?
 
-```sh
-bxtr init
-```
+Baxter asks Rex to validate a proposed configuration before it replaces the active loader on disk.
+If validation fails, the previous loader stays in place.
 
-Baxter prints a `dofile(...)` line and the path to your Rex configuration.
-Paste the line once into that file. Place it where you want Rex to load the plugins.
+Use `bxtr sync --reload` to apply the configuration and confirm that the running server picked it up.
+If the server still uses an older configuration, `bxtr doctor` checks the loader, lockfile, local files, and server.
 
-Wait until the next step to reload Rex. The loader file does not exist yet.
-
-## 5. Confirm that Rex loaded Leaf
-
-```sh
-bxtr sync --reload
-```
-
-Baxter prints the Git commit for Leaf and creates `plugins.lock.json` beside `plugins.lua`.
-Look for this final message.
-
-```text
-Confirmed the new Baxter generation in the running Rex server.
-```
-
-If you see only a disk installation message followed by an error, [check the running server](troubleshooting.md#reload).
-
-You can now [restore the same commit on another machine](restore.md) or [update Leaf](manage.md#update-a-plugin).
+Read [How activation works](activation.md) for the difference between a successful install and a confirmed reload.

@@ -3,7 +3,7 @@
 ## Add a plugin
 
 Review the repository before you add it. Plugin code runs with Rex's permissions.
-If this is your first plugin, [connect Rex to Baxter](index.md#4-connect-rex-to-baxter) first.
+If this is your first plugin, [connect Rex to Baxter](getting-started.md#connect-rex) first.
 If Rex is stopped, omit `--reload`.
 
 ```sh
@@ -15,7 +15,7 @@ For automatic module detection, the repository must have exactly one match for `
 Use the [flags of `bxtr add`](commands.md#bxtr-add) to select another revision, module, script, or tool.
 
 If the module needs options, add a [`setup` function](plugins.md#modules-and-scripts) to the new entry in `plugins.lua` and run `bxtr sync --reload`.
-For Leaf, use the [Leaf entry](index.md#2-declare-leaf). If Leaf's managed block already exists, run `leaf rex uninstall` first.
+For complete examples with executables, see [Configure Leaf](leaf.md) and [Verify the Sesh executable](attestations.md).
 
 ### Add an entry by hand
 
@@ -27,6 +27,14 @@ Use these steps to choose the load order, or when Baxter [cannot edit your list]
 4. If the plugin needs an executable, add [`tools` and `setup`](plugins.md#tools).
 5. If you declared tools, run `bxtr tools install OWNER/REPO`.
 6. Run `bxtr sync --reload`.
+
+## Check what Rex loaded
+
+Run `bxtr list` to see the declarations in load order. A branch with no matching lock entry appears as `unlocked`.
+Run `bxtr sync` to resolve it.
+
+Use `bxtr doctor` to compare the declarations with the installed files and the running server.
+If the server still uses an older configuration, [check the reload](troubleshooting.md#reload).
 
 ## Run a one-shot script
 

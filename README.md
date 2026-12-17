@@ -1,44 +1,58 @@
 # ![Baxter](assets/baxter-banner.png)
 
-`bxtr` installs Lua modules and one-shot scripts for Rex from public GitHub repositories on macOS and Linux.
-Baxter records the Git commits in `plugins.lock.json` so you can restore them on another machine.
+Baxter (`bxtr`) manages Lua plugins and one-shot scripts for Rex on macOS and Linux.
+Add a public GitHub repository once. Baxter records the exact Git commit, builds a loader, and asks Rex to validate the configuration before switching to it.
 
-## Get started
+[Get started](docs/getting-started.md) · [Documentation](docs/index.md) · [Commands](docs/commands.md) · [Releases](https://github.com/fullerzz/bxtr/releases)
 
-Follow [Install Leaf with Baxter](docs/index.md) to install `bxtr`, connect Rex, and verify the installation.
-The tutorial uses this `plugins.lua` file.
+## Preview an update
 
-```lua
-return {
-	{
-		source = "DeepanshuMishraa/leaf",
-		tag = "v0.21.0",
-		module = "lua/leaf/init.lua",
-		tools = { leaf = "github:DeepanshuMishraa/leaf@0.21.0" },
-		setup = function(plugin, ctx)
-			plugin.setup({ bin = { ctx.tools.leaf } })
-		end,
-	},
-}
+Suppose you pin a tabs plugin to a release and follow the `main` branch of a layout script.
+Here's what Baxter reports for two example repositories.
+
+```console
+$ bxtr list
+example/rex-tabs v1.2.0
+example/rex-layouts 11addb1
+
+$ bxtr update --check
+example/rex-tabs: v1.3.0 is available (declared: v1.2.0)
+example/rex-layouts: up to date
+Run bxtr update --latest to move to 1 newer release(s).
 ```
 
-## Documentation
+After reviewing the release, you can update just the tabs plugin with `bxtr update --latest example/rex-tabs --reload`.
+Baxter checks that the running Rex server loaded the new configuration.
+The layout script stays at `11addb1`.
 
-Baxter v0.2.0 adds shell completion, `add`, `remove`, `doctor`, and `self-update`. The `update` command gains `--check` and `--latest`.
-If you use v0.1.0, [upgrade Baxter manually](docs/download.md#update-an-installed-release).
+Commit `plugins.lua` and `plugins.lock.json` together in your dotfiles.
+On [another machine](docs/restore.md), `bxtr sync` restores those commits even if `main` has moved.
 
-| Goal | Guide |
+## Install Baxter
+
+With [mise](https://mise.jdx.dev/) active, run these commands.
+
+```sh
+mise use -g github:fullerzz/bxtr
+bxtr init
+```
+
+Paste the line that `bxtr init` prints into the Rex configuration file it names.
+[Add your first plugin](docs/getting-started.md#add-your-first-plugin) before you reload Rex.
+You can also [install a release by hand](docs/download.md#install-by-hand) or [build from source](docs/download.md#build-from-source).
+
+## Working with Baxter
+
+| Task | Command |
 | --- | --- |
-| Add, update, or remove a plugin | [Manage plugins](docs/manage.md) |
-| Check an installation | [`bxtr doctor`](docs/commands.md#bxtr-doctor) |
-| Update Baxter | [`bxtr self-update`](docs/commands.md#bxtr-self-update) |
-| Enable Tab completion | [Set up shell completions](docs/commands.md#bxtr-completion) |
-| Install a signed Baxter build | [Download a Baxter release](docs/download.md) |
-| Require a signed release | [Verify a release binary](docs/attestations.md) |
-| Set up a second machine | [Restore plugins](docs/restore.md) |
-| Fix an installation error | [Troubleshoot an installation](docs/troubleshooting.md) |
-| Look up a setting or command | [Plugin declarations](docs/plugins.md), [commands](docs/commands.md), and [files](docs/files.md) |
-| Understand what changes on reload | [How activation works](docs/activation.md) |
+| [Add a plugin](docs/manage.md#add-a-plugin) | `bxtr add OWNER/REPO` |
+| [Apply edits and confirm the reload](docs/activation.md) | `bxtr sync --reload` |
+| [Run a script on demand](docs/manage.md#run-a-one-shot-script) | `bxtr run OWNER/REPO SCRIPT` |
+| [Install declared tools and check configured signers](docs/attestations.md) | `bxtr tools install` |
+| [Diagnose a configuration or server mismatch](docs/troubleshooting.md) | `bxtr doctor` |
+| [Remove a plugin](docs/manage.md#remove-a-plugin) | `bxtr remove OWNER/REPO --reload` |
+
+See the [plugin declaration reference](docs/plugins.md) for Lua options, [shell completion](docs/commands.md#bxtr-completion) for interactive use, and [upgrade instructions](docs/download.md#update-an-installed-release) for Baxter itself.
 
 ## Development
 

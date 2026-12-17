@@ -78,7 +78,7 @@ bxtr --version
 ```
 
 `bxtr --version` prints the release you installed.
-Then continue with [Install Leaf with Baxter](index.md#2-declare-leaf).
+Then continue with [Connect Rex](getting-started.md#connect-rex).
 
 ## Update an installed release
 

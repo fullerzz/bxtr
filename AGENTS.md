@@ -13,7 +13,7 @@ Baxter (`bxtr`) is a Go CLI for managing Rex plugins from public GitHub reposito
 - `.github/workflows/release.yml` builds, attests, and publishes Baxter's own release archives. `.github/scripts/test-release-ref.sh` guards it.
 - `cliff.toml` configures git-cliff, which writes `CHANGELOG.md` and the release notes' changelog. `.github/workflows/changelog.yml` commits `CHANGELOG.md` to `main` when a tag is pushed.
 
-Go tests live beside the code they exercise. The end-to-end fixture is `tests/acceptance.sh`. See `README.md` for a working Leaf declaration.
+Go tests live beside the code they exercise. The end-to-end fixture is `tests/acceptance.sh`. See `docs/leaf.md` for a working Leaf declaration.
 
 ## Build and Development
 

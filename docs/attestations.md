@@ -3,13 +3,20 @@
 Use `signers` to require a GitHub Actions workflow to attest the executable that Rex runs.
 The example uses Sesh. Review the Lua module separately. The attestation covers only the executable.
 
+[Install Baxter and connect Rex](getting-started.md) first. This example requires mise.
+Create the [configuration directory](files.md#configuration-files) if it doesn't exist.
+
+```sh
+mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/bxtr"
+```
+
 ## Declare the workflow
 
 1. Check that the release workflow attests the extracted executable. An attestation for the archive alone is insufficient.
 2. Set the tool version in `tools` to match the release.
 3. Use the same key in `signers` for the workflow path.
 
-For a new `plugins.lua`, use the complete example. For an existing list, copy only the Sesh entry.
+For a new list, save the complete example as `plugins.lua` in that directory. For an existing list, copy only the Sesh entry.
 
 ```lua
 return {

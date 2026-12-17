@@ -1,9 +1,9 @@
 # Commands
 
-This reference covers Baxter v0.2.0. If you use v0.1.0, see the [v0.1.0 command reference](https://github.com/fullerzz/bxtr/blob/v0.1.0/docs/commands.md).
+This reference covers Baxter v0.3.0. If you use v0.1.0, see the [v0.1.0 command reference](https://github.com/fullerzz/bxtr/blob/v0.1.0/docs/commands.md).
 
 `bxtr --help`, `bxtr -h`, `bxtr help`, and `bxtr` print the command list.
-`bxtr --version` prints the version, such as `bxtr 0.2.0` for a [release build](download.md).
+`bxtr --version` prints the version, such as `bxtr 0.3.0` for a [release build](download.md).
 A build from source prints the version Go derives from the Git checkout, or `dev`.
 Brackets mark optional arguments. `OWNER/REPO` identifies a public GitHub repository.
 
@@ -52,7 +52,11 @@ Flags cannot carry Lua code. To pass options to the module, add a [`setup` funct
 
 ## bxtr list
 
-`bxtr list` is available in source builds after v0.2.0.
+```text
+bxtr list
+```
+
+Available since v0.3.0.
 
 Prints each plugin and its revision in [declaration order](plugins.md).
 Tags appear as declared. Commits show the first seven characters of the SHA.
