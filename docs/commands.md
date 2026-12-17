@@ -54,7 +54,15 @@ Flags cannot carry Lua code. To pass options to the module, add a [`setup` funct
 
 `bxtr list` is available in source builds after v0.2.0.
 
-Prints one `OWNER/REPO` per line in [declaration order](plugins.md), including plugins you haven't synced yet.
+Prints each plugin and its revision in [declaration order](plugins.md).
+Tags appear as declared. Commits show the first seven characters of the SHA.
+For a branch, Baxter reads the commit from `plugins.lock.json` and prints `unlocked` if the source and branch have no matching entry.
+
+```text
+DeepanshuMishraa/leaf v0.21.0
+fullerzz/rex-plugin-sesh 489e9e3
+```
+
 A missing `plugins.lua` or an empty list produces no output. Use [`bxtr doctor`](#bxtr-doctor) to check the installation.
 
 ## bxtr remove
