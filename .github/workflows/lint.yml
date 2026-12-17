@@ -35,5 +35,8 @@ jobs:
       - name: Run linters
         run: just lint
 
+      - name: Lint shell scripts
+        run: just lint-shell
+
       - name: Lint GitHub Actions workflows
         run: just lint-actions --format github
