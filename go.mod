@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/sigstore/sigstore-go v1.4.2
-	github.com/urfave/cli/v3 v3.15.2
+	github.com/urfave/cli/v3 v3.16.3
 	github.com/yuin/gopher-lua v1.1.2
 	golang.org/x/mod v0.44.0
 )
